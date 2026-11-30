@@ -111,6 +111,7 @@
 | 98 | [压测和故障演练](https://study.ainiya.de/agent/load-test-drill.html) | 模型桩加开环回放、拐点在额度上、慢比挂更难、演练五步，1 倍 2 倍 3 倍压测和三次故障演练（模型超时、额度砍半、工具挂掉）的实测报告，开环和闭环实验台 |
 | 99 | [全景：从线上 trace 到一个更准的小模型](https://study.ainiya.de/agent/pano-11-trace-to-small-model.html) | 站 11 全景：trace 导出、值不值得训、数据集、奖励函数、SFT 和 GRPO、LoRA、离线评测、vLLM 部署、灰度回流十站，时间尺和分步演示 |
 | 100 | [后训练全景：SFT、DPO、RLHF、GRPO 各解决什么](https://study.ainiya.de/agent/train-overview.html) | 统一视角（按权重调高或调低答案的 log p）、SFT 逐 token、RLHF 和 DPO、GRPO 组内优势、PPO 与 GRPO 的显存取舍、Qwen3-0.6B 本机算三种训练信号、组内优势实验台 |
+| 101 | [什么时候值得训模型，什么时候改提示词就够](https://study.ainiya.de/agent/train-when-worth.html) | 五类毛病各自的首选杠杆、会变的留在提示词里、训练把成本挪到固定成本、硬约束、台阶法、Qwen3-0.6B 提示词四级加约束解码实测、回本实验台 |
 
 # Java 后端架构（补给库）
 
