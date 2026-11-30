@@ -1,0 +1,902 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0}
+img{max-width:100%}
+[hidden]{display:none!important}
+</style>
+<title>用 GRPO 在分诊任务上做一次强化学习</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@400;500;700&family=ZCOOL+KuaiLe&display=swap">
+<style>
+/* 本页：机制型六步页。角色色：cg = GRPO 本身（采样、优势、更新），pd = 推荐做法和奖励，other = 被比下去的做法（再训 SFT、RFT），of = 优化器和超参数，bk = 底座和 CPU 现实，bad = 误用。交互：④ 机制 2 的“答对率 × 组大小”实验台（先猜再算）。⑤ 的奖励曲线是本机实测数据画的静态 SVG。 */
+/* learn 六步页的基础样式（固定一份，不要从别的页面抄）。配色：pd bk cg g2 rn of 六个角色色，warn / bad / good / neutral 含义固定。
+   组件写法见 assets/skeleton.html。本页特有的样式写在文件末尾的标记后面，不改上面的规则。 */
+:root{--paper:#F1F2F4; --card:#FFFFFF; --ink:#18202A; --muted:#5A6473; --line:#D8DDE5; --line-strong:#A8B2C1;
+  --pd:#3150C4; --pd-tint:#E2E7FA;
+  --bk:#0D7A69; --bk-tint:#DCF0EB;
+  --cg:#6A3FC0; --cg-tint:#ECE5FA;
+  --g2:#8A5A2B; --g2-tint:#F3E6D8;
+  --rn:#A8327A; --rn-tint:#F7E1EE;
+  --of:#A26A00; --of-tint:#FBEFCC;
+  --warn:#C2410C; --warn-tint:#FDE6D8;
+  --neutral:#4A5568; --neutral-tint:#E4E8EE;
+  --bad:#C43838; --bad-tint:#F9DEDD;
+  --good:#23824A; --good-tint:#DCF1E3;
+  --on-accent:#FFFFFF;
+  --code-bg:#F7F8FA; --console-bg:#1B2230; --console-fg:#E6EBF2; --console-dim:#8D99AD; --console-hi:#F2C94C;
+  --font-display:"ZCOOL KuaiLe","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --font-body:"Noto Sans SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){--paper:#10141A; --card:#182029; --ink:#E6EBF2; --muted:#9AA6B8; --line:#2A3340; --line-strong:#4A5870;
+    --pd:#90A4FF; --pd-tint:#1D2650;
+    --bk:#40C6B0; --bk-tint:#12352F;
+    --cg:#B9A0FF; --cg-tint:#2A2148;
+    --g2:#D9A26B; --g2-tint:#3A2A1A;
+    --rn:#F08BC6; --rn-tint:#3D1A30;
+    --of:#F2C94C; --of-tint:#3A3212;
+    --warn:#FB923C; --warn-tint:#3A2214;
+    --neutral:#B4BFCE; --neutral-tint:#232C38;
+    --bad:#FF7B78; --bad-tint:#3D1B1C;
+    --good:#5FD08A; --good-tint:#163524;
+    --on-accent:#0F141A;
+    --code-bg:#0F151C; --console-bg:#0A0E13; --console-fg:#E6EBF2; --console-dim:#7D889B; --console-hi:#F2C94C;
+    color-scheme:dark;}
+}
+:root[data-theme="dark"]{--paper:#10141A; --card:#182029; --ink:#E6EBF2; --muted:#9AA6B8; --line:#2A3340; --line-strong:#4A5870;
+  --pd:#90A4FF; --pd-tint:#1D2650;
+  --bk:#40C6B0; --bk-tint:#12352F;
+  --cg:#B9A0FF; --cg-tint:#2A2148;
+  --g2:#D9A26B; --g2-tint:#3A2A1A;
+  --rn:#F08BC6; --rn-tint:#3D1A30;
+  --of:#F2C94C; --of-tint:#3A3212;
+  --warn:#FB923C; --warn-tint:#3A2214;
+  --neutral:#B4BFCE; --neutral-tint:#232C38;
+  --bad:#FF7B78; --bad-tint:#3D1B1C;
+  --good:#5FD08A; --good-tint:#163524;
+  --on-accent:#0F141A;
+  --code-bg:#0F151C; --console-bg:#0A0E13; --console-fg:#E6EBF2; --console-dim:#7D889B; --console-hi:#F2C94C;
+  color-scheme:dark;}
+*{box-sizing:border-box}
+body{background:var(--paper); color:var(--ink);
+  font-family:var(--font-body); font-size:16px; line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-block:0;}
+main{max-width:1040px;margin:0 auto;padding-block:40px 72px;display:flex;flex-direction:column;gap:84px}
+h1,h2,h3,h4{font-family:var(--font-display);font-weight:400;line-height:1.2;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,6vw,58px)}
+h2{font-size:clamp(28px,4vw,40px)}
+h3{font-size:24px}
+h4{font-size:19px}
+p{margin:0}
+a{color:var(--pd)}
+code{font-family:var(--font-mono);font-size:.86em}
+.lead{color:var(--muted);max-width:44em;margin-top:8px}
+button{font:inherit;color:inherit}
+button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible,input:focus-visible{outline:3px solid var(--pd);outline-offset:2px}
+section{display:flex;flex-direction:column;gap:24px}
+.sub{display:flex;flex-direction:column;gap:20px;padding-top:12px}
+.sub > h3{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.sub > h3 small{font-family:var(--font-body);font-size:14px;color:var(--muted)}
+@media (prefers-reduced-motion: reduce){
+  *{transition:none!important;scroll-behavior:auto!important}
+}
+html{scroll-behavior:smooth}
+section[id],.sub[id],.pit[id],figure[id]{scroll-margin-top:64px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:21;background:var(--paper)}
+.topbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--paper);border-bottom:1px solid var(--line);margin-left:calc(-1 * max(16px, env(safe-area-inset-left, 0px)));margin-right:calc(-1 * max(16px, env(safe-area-inset-right, 0px)));padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}
+.tb-in{max-width:1040px;margin:0 auto;display:flex;align-items:center;gap:8px;padding-block:10px;font-size:14px;color:var(--muted);min-width:0}
+.tb-home{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;border:1.5px solid var(--line-strong);background:var(--card);color:var(--ink);text-decoration:none;font-weight:500;flex:none}
+.tb-home:hover{border-color:var(--ink)}
+.tb-here{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+[data-role="pd"]{--rc:var(--pd);--rt:var(--pd-tint)}
+[data-role="bk"]{--rc:var(--bk);--rt:var(--bk-tint)}
+[data-role="cg"]{--rc:var(--cg);--rt:var(--cg-tint)}
+[data-role="g2"]{--rc:var(--g2);--rt:var(--g2-tint)}
+[data-role="rn"]{--rc:var(--rn);--rt:var(--rn-tint)}
+[data-role="of"]{--rc:var(--of);--rt:var(--of-tint)}
+[data-role="warn"]{--rc:var(--warn);--rt:var(--warn-tint)}
+[data-role="other"]{--rc:var(--neutral);--rt:var(--neutral-tint)}
+[data-role="bad"]{--rc:var(--bad);--rt:var(--bad-tint)}
+[data-role="done"]{--rc:var(--good);--rt:var(--good-tint)}
+.hero{display:flex;flex-direction:column;gap:12px}
+.kicker{font-family:var(--font-mono);font-size:12.5px;letter-spacing:.08em;color:var(--muted)}
+.hero .lead{font-size:17.5px;color:var(--ink)}
+.hero .lead b{color:var(--of)}
+.route{display:flex;align-items:center;gap:6px;overflow-x:auto;padding:6px 2px 10px;margin-top:6px;scrollbar-width:thin}
+.route a{flex:none;display:inline-flex;align-items:center;gap:6px;padding:6px 13px;border-radius:999px;border:1.5px solid var(--line-strong);background:var(--card);color:var(--ink);text-decoration:none;font-size:14px;white-space:nowrap}
+.route a:hover{border-color:var(--ink)}
+.route a b{font-family:var(--font-display);font-weight:400;font-size:18px;line-height:1;color:var(--of)}
+.route i{flex:none;color:var(--line-strong);font-style:normal;font-size:13px}
+.scene{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;border-radius:14px;background:var(--card);border:1.5px dashed var(--line-strong);font-size:14.5px;max-width:54em}
+.scene b{flex:none;font-family:var(--font-display);font-weight:400;font-size:17px;color:var(--of)}
+.sn{font-family:var(--font-display);color:var(--of);margin-right:.25em}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+figcaption{font-size:14px;color:var(--muted);max-width:54em}
+.fig-box{background:var(--card);border:1.5px solid var(--line);border-radius:18px;padding:12px;overflow-x:auto}
+.fig-box svg{display:block;width:100%;height:auto}
+.fig-box.wide svg{min-width:660px}
+.sv text{font-family:var(--font-body)}
+.t-h{font-size:15px;font-weight:700;fill:var(--ink)}
+.t-s{font-size:12.5px;fill:var(--ink)}
+.t-b{font-size:12.5px;font-weight:700;fill:var(--ink)}
+.t-xs{font-size:10.5px;fill:var(--muted)}
+.t-mono{font-family:var(--font-mono)!important;font-size:11.5px;fill:var(--ink)}
+.t-monos{font-family:var(--font-mono)!important;font-size:10.5px;fill:var(--muted)}
+.t-of{font-size:12px;font-weight:700;fill:var(--of)}
+.t-bad{font-size:12px;font-weight:700;fill:var(--bad)}
+.t-bk{font-size:12px;font-weight:700;fill:var(--bk)}
+.t-good{font-size:12px;font-weight:700;fill:var(--good)}
+.b-pd{fill:var(--pd-tint);stroke:var(--pd);stroke-width:2}
+.b-bk{fill:var(--bk-tint);stroke:var(--bk);stroke-width:2}
+.b-cg{fill:var(--cg-tint);stroke:var(--cg);stroke-width:2}
+.b-g2{fill:var(--g2-tint);stroke:var(--g2);stroke-width:2}
+.b-of{fill:var(--of-tint);stroke:var(--of);stroke-width:2}
+.b-warn{fill:var(--warn-tint);stroke:var(--warn);stroke-width:2}
+.b-good{fill:var(--good-tint);stroke:var(--good);stroke-width:2}
+.b-neu{fill:var(--neutral-tint);stroke:var(--neutral);stroke-width:1.5}
+.b-card{fill:var(--card);stroke:var(--line-strong);stroke-width:1.5}
+.b-bad{fill:var(--bad-tint);stroke:var(--bad);stroke-width:2.5}
+.b-dash{fill:none;stroke:var(--line-strong);stroke-width:1.5;stroke-dasharray:5 4}
+.f-ink{fill:var(--ink)}
+.f-of{fill:var(--of)}
+.f-cg{fill:var(--cg)}
+.f-g2{fill:var(--g2)}
+.f-bad{fill:var(--bad)}
+.f-pd{fill:var(--pd)}
+.f-bk{fill:var(--bk)}
+.f-good{fill:var(--good)}
+.f-rn{fill:var(--rn)}
+.e-ink{stroke:var(--ink);stroke-width:2;fill:none}
+.e-mut{stroke:var(--line-strong);stroke-width:2;fill:none}
+.e-of{stroke:var(--of);stroke-width:2.5;fill:none}
+.e-good{stroke:var(--good);stroke-width:2.5;fill:none}
+.e-bad{stroke:var(--bad);stroke-width:2.5;fill:none}
+.pick-line{font-size:16px;padding:12px 16px;border-radius:14px;background:var(--bk);color:var(--on-accent)}
+.pick-line b{font-weight:700}
+.pick-line code{color:inherit}
+.codebox{border:1.5px solid var(--line);border-radius:16px;background:var(--code-bg);overflow:hidden;min-width:0}
+.code-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;border-bottom:1.5px solid var(--line);font-size:14px;color:var(--muted)}
+.code-bar code,.code-bar b{color:var(--ink)}
+.code-bar .n{font-family:var(--font-display);font-size:17px;color:var(--of)}
+pre{margin:0;padding:14px 18px;overflow-x:auto;font-family:var(--font-mono);font-size:12.5px;line-height:1.65;color:var(--ink)}
+pre code{font-size:inherit}
+.cm{color:var(--muted)}
+pre.console{background:var(--console-bg);color:var(--console-dim)}
+pre.console b{color:var(--console-hi);font-weight:600}
+pre.console .w{color:var(--console-fg)}
+pre.console .r{color:#FF9B98}
+.tip{font-size:14px;color:var(--muted)}
+.tip code{color:var(--ink);overflow-wrap:anywhere}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.tag-real{font-family:var(--font-mono);font-size:11.5px;color:var(--bk);border:1.5px solid var(--bk);border-radius:999px;padding:0 7px;white-space:nowrap}
+.tbl-wrap{overflow-x:auto;border:1.5px solid var(--line);border-radius:16px;background:var(--card)}
+table.t{border-collapse:collapse;width:100%;min-width:720px;font-size:14px;line-height:1.55}
+.t th,.t td{padding:9px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+.t thead th{font-family:var(--font-display);font-weight:400;font-size:17px;white-space:nowrap}
+.t tbody th{font-weight:600;white-space:nowrap}
+.t tbody tr:last-child > *{border-bottom:0}
+.t td code{font-size:12.5px;overflow-wrap:anywhere}
+.t .bad{color:var(--bad);font-weight:700}
+.t .good{color:var(--good);font-weight:700}
+.design{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.design.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pains{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:14.5px}
+.pains li{position:relative;padding-left:28px}
+.pains li::before{content:"✕";position:absolute;left:0;top:0;width:22px;color:var(--bad);font-weight:700;text-align:center}
+.pains li.ok::before{content:"✓";color:var(--good)}
+.pains li.mid::before{content:"•";color:var(--muted)}
+.pains code{overflow-wrap:anywhere}
+.verdict{font-size:14.5px;padding:10px 14px;border-radius:12px;background:var(--rt);border:2px solid var(--rc)}
+.mech-h .sn{font-size:20px}
+.lab{background:var(--card);border:1.5px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.presets button{text-align:left;border:1.5px solid var(--line-strong);border-radius:12px;background:var(--card);padding:8px 10px;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-width:0}
+.presets button b{font-family:var(--font-display);font-weight:400;font-size:17px}
+.presets button span{font-size:12.5px;color:var(--muted)}
+.presets button[aria-pressed="true"]{border-color:var(--of);background:var(--of-tint);box-shadow:inset 0 0 0 1px var(--of)}
+.guess{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:14px;background:var(--neutral-tint)}
+.guess > p{font-size:15px}
+.guess .opts{display:flex;flex-wrap:wrap;gap:8px}
+.guess .opts button{border:1.5px solid var(--line-strong);background:var(--card);border-radius:10px;padding:6px 12px;font-size:14px;cursor:pointer;text-align:left}
+.guess .opts button[aria-pressed="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.guess .opts button.right{border-color:var(--good);background:var(--good-tint)}
+.guess .opts button.wrong{border-color:var(--bad);background:var(--bad-tint)}
+.guess .res{font-size:14.5px;padding:8px 12px;border-radius:10px;border-left:4px solid var(--rc);background:var(--card)}
+.ctl-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 18px}
+.ctl{display:flex;flex-direction:column;gap:5px;min-width:0}
+.ctl.span{grid-column:1 / -1}
+.ctl > .lbl{font-size:13px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+.ctl > .lbl output{font-family:var(--font-mono);color:var(--ink);font-weight:600}
+input[type=range]{width:100%;accent-color:var(--of)}
+.tile{border-radius:12px;padding:8px 10px;background:var(--rt);border:1.5px solid var(--rc);display:flex;flex-direction:column;min-width:0}
+.tile small{font-size:12px;color:var(--muted)}
+.tile b{font-family:var(--font-display);font-weight:400;font-size:24px;line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile span{font-size:12px}
+.lab-res{font-size:14.5px;padding:10px 14px;border-radius:12px;border-left:5px solid var(--rc);background:var(--rt)}
+.lab-res ul{margin:6px 0 0;padding-left:1.2em;display:flex;flex-direction:column;gap:3px}
+.round{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.round .rb{font-family:var(--font-mono);font-size:12.5px;padding:3px 10px;border-radius:999px;background:var(--ink);color:var(--paper)}
+.pits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.pit{display:flex;flex-direction:column;gap:6px;padding:14px 16px;background:var(--card);border:1.5px solid var(--line);border-left:5px solid var(--bad);border-radius:14px;min-width:0}
+.pit > b{font-size:16px;line-height:1.45}
+.pit > b em{font-style:normal;font-family:var(--font-mono);font-size:12px;color:var(--muted);margin-right:6px}
+.root{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:999px;border:1.5px solid var(--of);color:var(--ink);background:var(--of-tint);text-decoration:none;margin-left:6px;vertical-align:2px;white-space:nowrap}
+.root.env{border-color:var(--neutral);background:var(--neutral-tint)}
+.pit dl{margin:0;display:grid;grid-template-columns:2.6em minmax(0,1fr);gap:4px 8px;font-size:14px}
+.pit dt{color:var(--muted);font-size:13px;padding-top:1px}
+.pit dd{margin:0;min-width:0}
+.pit dd code{overflow-wrap:anywhere}
+.pit dd.fix{color:var(--good)}
+.pit dd.fix code{color:var(--ink)}
+.pit .seen{font-size:11.5px;font-family:var(--font-mono);color:var(--bk);margin-left:4px}
+.rules-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.faq{display:flex;flex-direction:column;gap:8px}
+details{background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:10px 14px}
+details summary{cursor:pointer;font-weight:600;font-size:15px}
+details[open] summary{margin-bottom:8px}
+details p,details li{font-size:14.5px}
+details p + p{margin-top:6px}
+details ul{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:4px}
+details .from{font-size:13px;color:var(--muted)}
+.next{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;margin:0;padding:0;list-style:none}
+.next li{font-size:14.5px;padding-left:1.2em;position:relative}
+.next li::before{content:"↗";position:absolute;left:0;color:var(--of)}
+footer{font-size:13px;color:var(--muted);border-top:1.5px dashed var(--line-strong);padding-top:16px;display:flex;flex-direction:column;gap:6px}
+@media (max-width:980px){
+  .presets{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ctl-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .design.three{grid-template-columns:1fr}
+}
+@media (max-width:860px){
+  .two,.design,.pits,.rules-list,.next{grid-template-columns:1fr}
+}
+@media (max-width:520px){
+  .presets,.ctl-grid{grid-template-columns:1fr}
+  .tile b{font-size:21px}
+}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line-strong);background:var(--card);border-radius:10px;padding:7px 14px;font-size:14.5px;cursor:pointer}
+.btn:hover{border-color:var(--ink)}
+.btn.primary{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.b-rn{fill:var(--rn-tint);stroke:var(--rn);stroke-width:2}
+.where{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--muted)}
+.know{background:var(--card);border:1.5px dashed var(--line-strong);border-radius:14px;padding:12px 16px;display:flex;flex-direction:column;gap:6px;font-size:14.5px;max-width:54em}
+.know > b{font-family:var(--font-display);font-weight:400;font-size:17px;color:var(--muted)}
+.know ul{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:4px}
+table.t td.bad,table.t th.bad{color:var(--bad);font-weight:700}
+table.t td.good{color:var(--good);font-weight:700}
+.t tr.pick td,.t tr.pick th{background:var(--bk-tint)}
+.rootmark{display:inline-block;font-size:11.5px;font-family:var(--font-mono);padding:0 7px;border-radius:999px;border:1.5px solid var(--line-strong);color:var(--muted);text-decoration:none;margin-left:6px;white-space:nowrap}
+.rootmark:hover{border-color:var(--ink);color:var(--ink)}
+.s{color:var(--of)}
+.t-pd{font-size:12px;font-weight:700;fill:var(--pd)}
+.t-rn{font-size:12px;font-weight:700;fill:var(--rn)}
+.e-rn{stroke:var(--rn);stroke-width:2.5;fill:none}
+.e-bk{stroke:var(--bk);stroke-width:2.5;fill:none}
+.e-pd{stroke:var(--pd);stroke-width:2.5;fill:none}
+.e-cg{stroke:var(--cg);stroke-width:2;fill:none}
+.e-dash{stroke:var(--bad);stroke-width:1.5;stroke-dasharray:4 4;fill:none}
+pre.out{background:var(--console-bg);color:var(--console-fg);margin:0;padding:12px 14px;font-size:12.5px;overflow-x:auto}
+.guess .opts button.skip{border-style:dashed;color:var(--muted)}
+#s6 h4{font-size:22px}
+.card{background:var(--card);border:2px solid var(--rc);border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.card h3{font-size:18px;color:var(--rc)}
+.card ul{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:4px;font-size:14.5px}
+.card p{font-size:14.5px}
+.cap{font-size:13.5px;color:var(--muted)}
+.steps-out{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
+.steps-out li{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:10px;align-items:start;padding:8px 12px;border-radius:10px;border-left:5px solid var(--rc);background:var(--rt);font-size:14px}
+.steps-out li > b{font-weight:700;color:var(--rc)}
+.steps-out li > span{min-width:0}
+.steps-out li code{overflow-wrap:anywhere}
+@media (max-width:560px){
+  .steps-out li{grid-template-columns:minmax(0,1fr)}
+}
+.try{background:var(--card);border:1.5px solid var(--line);border-left:5px solid var(--neutral);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;min-width:0;font-size:14.5px}
+.try h4{font-size:18px}
+.try code{overflow-wrap:anywhere}
+.stepper{background:var(--card);border:1.5px solid var(--line);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.stepper:focus-visible{outline:3px solid var(--pd);outline-offset:2px}
+.st-ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.st-ctl .pos{font-family:var(--font-mono);font-size:13px;color:var(--muted);margin-left:auto}
+pre.console .hi{color:#7EE2A8;font-weight:600}
+pre.console .c{color:var(--console-dim);font-style:italic}
+pre.console{color:var(--console-fg)}
+.tiles4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:720px){
+  .tiles4{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.e-cg{stroke:var(--cg);stroke-width:2.5;fill:none}
+.tag-real{display:inline-block;font-size:11px;font-family:var(--font-mono);padding:1px 6px;border-radius:6px;background:var(--good-tint);color:var(--good);border:1px solid var(--good);margin-left:6px;vertical-align:middle}
+.t td.bad{color:var(--bad)}
+.t td.fix{color:var(--good)}
+.pains li .note-p{display:block;font-size:13px}
+ol.steps-out{padding-left:1.5em;list-style:decimal}
+ol.steps-out li{display:list-item;line-height:1.75}
+.lab input[type=range]{width:100%;accent-color:var(--of)}
+.x-box{fill:var(--card);stroke:var(--line-strong);stroke-width:1.5}
+.x-zone{fill:none;stroke:var(--line-strong);stroke-width:1.3;stroke-dasharray:6 5}
+.x-zl{font-size:12px;fill:var(--muted)}
+.x-r{fill:var(--rt);stroke:var(--rc);stroke-width:1.8}
+.x-rs{fill:var(--card);stroke:var(--rc);stroke-width:1.8}
+.x-fill{fill:var(--rc)}
+.x-t{font-size:13px;fill:var(--ink)}
+.x-tb{font-size:13.5px;font-weight:700;fill:var(--ink)}
+.x-ts{font-size:11.5px;fill:var(--muted)}
+.x-tc{font-size:12px;font-weight:700;fill:var(--rc)}
+.x-mono{font-family:var(--font-mono);font-size:11px;fill:var(--ink)}
+.x-mono.dim{fill:var(--muted)}
+.x-mono.bad{fill:var(--bad);font-weight:600}
+.x-bad{font-size:12px;font-weight:700;fill:var(--bad)}
+.x-ed{stroke:var(--line-strong);stroke-width:1.6;fill:none}
+.x-ed.dash{stroke-dasharray:5 4}
+.x-ed.bad{stroke:var(--bad)}
+.x-ed.c{stroke:var(--rc);stroke-width:2}
+.x-mk{fill:var(--line-strong)}
+.x-mkb{fill:var(--bad)}
+.fig-box{overflow-x:auto;border:1.5px solid var(--line);border-radius:16px;background:var(--card);padding:10px}
+.fig-box > svg{min-width:760px;width:100%;display:block}
+.swipe{display:none;font-size:13px;color:var(--muted);margin:0 0 4px}
+@media (max-width:800px){
+  .swipe{display:block}
+}
+.ids{font-family:var(--font-mono);font-size:12.5px;overflow-wrap:anywhere}
+.ids .a{color:var(--cg);font-weight:600}
+.ids .b{color:var(--of);font-weight:600}
+.verdict-box{font-size:14.5px;padding:10px 14px;border-radius:12px;border:2px solid var(--rc);background:var(--rt)}
+.knob-row{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end}
+.knob-row label{display:flex;flex-direction:column;gap:4px;font-size:13.5px;color:var(--muted)}
+.knob-row select{font:inherit;font-size:14px;padding:4px 8px;border-radius:8px;border:1.5px solid var(--line-strong);background:var(--card);color:var(--ink)}
+@media (max-width:640px){
+  .ctl-grid{grid-template-columns:1fr!important}
+}
+.codebox pre .bad{color:var(--bad);font-weight:600}
+.codebox pre .ok{color:var(--good);font-weight:600}
+.st-cap{font-size:15px;padding:10px 14px;border-radius:12px;background:var(--rt);border-left:5px solid var(--rc);min-height:5.2em}
+.st-cap b.h{display:block;font-family:var(--font-display);font-weight:400;font-size:19px;color:var(--rc);margin-bottom:2px}
+.st-cap code{overflow-wrap:anywhere}
+.sv .fade{opacity:.25;transition:opacity .25s}
+.sv .lit{opacity:1;transition:opacity .25s}
+.sv .lit .x-rs,.sv .lit .x-r{stroke-width:3}
+/* ===== 本页特有的样式写在这一行下面 ===== */
+.sv .gc-gl{stroke:var(--line);stroke-width:1}
+.sv .gc-ax{font-size:12px;fill:var(--muted)}
+.sv .gc-an{font-size:11.5px;fill:var(--bad);font-weight:600}
+.sv .gc-br{fill:var(--cg);opacity:.8}
+.sv .gc-bs{fill:var(--of);opacity:.7}
+.sv .gc-bz{fill:var(--bad);opacity:.85}
+</style>
+<style id="tocx-css">
+/* tocx：顶栏里的跳转导航，由 learn skill 的 add_toc.py 注入（wrap.py 会自动调用）。
+   有六步路线条（main nav.route）的页面：把路线条复制进顶栏，滚动时高亮当前一步；窄屏只留序号。
+   没有路线条的老页面：顶栏右侧加“目录 ▾”，下拉列出各个 h2，滚动时高亮当前一节。
+   只用各页都有的颜色变量：--paper --card --ink --muted --line --line-strong。 */
+.tocx-steps{margin-left:auto;flex:none;display:flex;align-items:center;gap:3px;overflow-x:auto;scrollbar-width:none;max-width:100%}
+.tocx-steps::-webkit-scrollbar{display:none}
+.tocx-steps a{flex:none;display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;border:1.5px solid transparent;color:var(--muted);text-decoration:none;font-size:13px;line-height:1.4;white-space:nowrap}
+.tocx-steps a b{font-weight:700;color:var(--ink)}
+.tocx-steps a:hover{border-color:var(--line-strong);color:var(--ink)}
+.tocx-steps a.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.tocx-steps a.on b{color:var(--paper)}
+.tocx-dd{margin-left:auto;flex:none;position:relative}
+.tocx-btn{font:inherit;font-size:13.5px;line-height:1.4;padding:4px 12px;border-radius:999px;border:1.5px solid var(--line-strong);background:var(--card);color:var(--ink);cursor:pointer;white-space:nowrap}
+.tocx-btn:hover,.tocx-btn[aria-expanded="true"]{border-color:var(--ink)}
+.tocx-panel{position:absolute;right:0;top:calc(100% + 9px);width:min(360px,calc(100vw - 32px));max-height:min(70vh,560px);overflow:auto;background:var(--card);border:1.5px solid var(--line-strong);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px;z-index:40}
+.tocx-panel a{display:flex;gap:8px;padding:7px 10px;border-radius:9px;color:var(--ink);text-decoration:none;font-size:14px;line-height:1.45}
+.tocx-panel a i{flex:none;width:1.7em;font-style:normal;font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px;padding-top:2px}
+.tocx-panel a:hover{background:var(--line)}
+.tocx-panel a.on{background:var(--ink);color:var(--paper)}
+.tocx-panel a.on i{color:var(--paper)}
+.tocx-steps a:focus-visible,.tocx-btn:focus-visible,.tocx-panel a:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+@media (max-width:1180px){.tocx-steps a span{display:none}.tocx-steps a{padding:3px 8px}}
+.tb-in > span{white-space:nowrap}
+@media (max-width:640px){.tb-in > span:not(.tb-here){display:none}.tocx-on .tb-in > span{display:none}.tocx-steps{flex:0 1 auto;min-width:0}.tocx-steps a{padding:3px 6px}}
+</style>
+</head>
+<body>
+<nav class="topbar" aria-label="页面导航"><div class="tb-in"><a class="tb-home" href="../">← 返回目录</a><span aria-hidden="true">/</span><span>AI Agent 工程师</span><span aria-hidden="true">/</span><span class="tb-here">GRPO</span></div></nav>
+
+<main>
+<header class="hero">
+  <p class="kicker">GRPO · TRL 1.19 GRPOTrainer · Qwen3-0.6B + LoRA · 本机 2 核 CPU 实测</p>
+  <h1>用 GRPO 在分诊任务上做一次强化学习</h1>
+  <p class="lead">GRPO 让模型对同一道题答 8 遍，用奖励打分，<b>比组平均好的调高、差的压低</b>。本机 2 核 CPU 真跑了 30 步（87 分钟）：每一步的机制都看得见，但分数没有变好，留出集上类型 100% → 98%，级别 58% 不动。这一页讲清日志里每个数的意思，以及这一次为什么没练出来。</p>
+<nav class="route" aria-label="六步学习路线">
+<a href="#s1"><b>①</b>为什么需要</a><i aria-hidden="true">→</i>
+<a href="#s2"><b>②</b>没有它会怎样</a><i aria-hidden="true">→</i>
+<a href="#s3"><b>③</b>相邻方案</a><i aria-hidden="true">→</i>
+<a href="#s4"><b>④</b>原理</a><i aria-hidden="true">→</i>
+<a href="#s5"><b>⑤</b>亲眼看到</a><i aria-hidden="true">→</i>
+<a href="#s6"><b>⑥</b>细节</a><i aria-hidden="true">→</i>
+<a href="#loop"><b>↺</b>回到⑤</a>
+</nav>
+  <p class="where"><span>全景：<a href="pano-11-trace-to-small-model.html#s-7">从线上 trace 到一个更准的小模型 · 第 7 站</a></span><span>地图：<a href="roadmap.html#st11">站 11 · 用 GRPO 在分诊任务上做一次强化学习</a></span><span>深度：懂机制</span></p>
+  <p class="scene"><b>这一页的位置</b><span>站 11 下钻的第 6 页。三样输入来自前面三页：<a href="train-lora.html">LoRA 微调</a>训出来的 LoRA（起点）、<a href="train-reward.html">奖励从哪来</a>写的 <code>strict()</code>（打分）、<a href="train-data-flywheel.html">数据飞轮</a>的干净样本（题目）。GRPO 的公式在<a href="train-overview.html">后训练全景</a>讲过，这一页真跑一次，看日志里每个数在说什么。</span></p>
+</header>
+
+<section id="s1" data-role="cg">
+  <div class="mech-h"><h2><span class="sn">①</span>为什么需要：SFT 之后还错的那些，让模型自己试</h2></div>
+  <p>在全景第 7 站，这一步要解决的是：LoRA SFT 之后，分诊模型已经会格式、常见告警也分得对，但还有一批告警会错。SFT 只会照着标准答案模仿，而且它的训练集里有 14.6% 的标签本身是错的。GRPO 换一种学法：让模型对同一条告警答 8 遍，用奖励那页写好的 <code>strict()</code> 打分，自己的哪种答法分高，就往哪种答法靠。</p>
+  <figure>
+    <p class="swipe" aria-hidden="true">图比屏幕宽，左右滑动看全图 →</p>
+    <div class="fig-box">
+      <svg class="sv" viewBox="0 0 960 176" role="img" aria-label="全景第 7 站的输入和输出：LoRA SFT 之后的模型、奖励函数 strict、标签干净的一批告警，进入 GRPO，出来一个更新过的 LoRA，交给第 8 站评测">
+        <g data-role="pd"><rect class="x-r" x="12" y="14" width="250" height="44" rx="10"/><text class="x-tb" x="26" y="42">LoRA SFT 之后的 0.6B（第 ⑥ 站）</text></g>
+        <g data-role="rn"><rect class="x-r" x="12" y="66" width="250" height="44" rx="10"/><text class="x-tb" x="26" y="94">奖励 strict()（第 ④ 站）</text></g>
+        <g data-role="bk"><rect class="x-r" x="12" y="118" width="250" height="44" rx="10"/><text class="x-tb" x="26" y="146">标签干净的告警（第 ③ 站）</text></g>
+        <g data-role="cg"><rect class="x-rs" x="340" y="40" width="280" height="96" rx="12"/><text class="x-tb" x="356" y="66">GRPO（本页）</text><text class="x-ts" x="356" y="88">每条告警答 8 遍、打分、组内比较</text><text class="x-ts" x="356" y="106">只改 LoRA 的 A、B</text></g>
+        <g data-role="other"><rect class="x-r" x="700" y="58" width="248" height="60" rx="10"/><text class="x-tb" x="714" y="84">更新过的 LoRA</text><text class="x-ts" x="714" y="104">交给第 ⑧ 站评测</text></g>
+        <line class="x-ed" x1="264" y1="36" x2="336" y2="70" marker-end="url(#xa)"/><line class="x-ed" x1="264" y1="88" x2="336" y2="88" marker-end="url(#xa)"/><line class="x-ed" x1="264" y1="140" x2="336" y2="106" marker-end="url(#xa)"/>
+        <line class="x-ed" x1="622" y1="88" x2="696" y2="88" marker-end="url(#xa)"/>
+      </svg>
+    </div>
+    <figcaption>三样输入分别来自前面三页：<a href="train-lora.html">LoRA 微调</a>、<a href="train-reward.html">奖励从哪来</a>、<a href="train-data-flywheel.html">数据飞轮</a>。这一页把它们接起来，真跑一次。</figcaption>
+  </figure>
+</section>
+
+<section id="s2" data-role="other">
+  <div class="mech-h"><h2><span class="sn">②</span>没有它会怎样：只靠 SFT，天花板是标签</h2></div>
+  <ul class="pains">
+    <li class="bad">SFT 的上限是标注：训练集里 14.6% 的标签是错的，SFT 会一条不落地照着学，包括那些错（<a href="train-data-flywheel.html#m-label">数据飞轮 · 机制 2</a>）。</li>
+    <li class="bad">SFT 从没见过自己的错：它每一步都是“前面全对，下一个该写啥”，上线时却要从自己写的第一个 token 接着写。自己会犯的错，SFT 的数据里没有。</li>
+    <li class="bad">多训几轮 SFT 也不行：同样那 2,000 条看得越多，越是在背答案，留出集上反而会退步。</li>
+    <li class="ok">GRPO 的数据是模型此刻自己生成的（在线），错的答法会被压低、对的被调高，信号正好落在它现在会错的地方。</li>
+  </ul>
+  <div class="verdict" data-role="bad"><b>不懂精华时的典型误用</b>：把 GRPO 当成“更厉害的 SFT”，跳过 SFT 直接上，或者拿噪声很大的标签当奖励的标准答案。前者一组 8 个常常全是 0 分，学不到东西（<a href="train-overview.html#p-rl-first">后训练全景 · 坑 1</a>）；后者等于用一把歪尺子量，模型越训越歪。</div>
+</section>
+
+<section id="s3" data-role="pd">
+  <div class="mech-h"><h2><span class="sn">③</span>相邻方案：让模型从自己的答案里学，有好几种</h2></div>
+  <div class="tbl-wrap">
+    <table class="t">
+      <thead><tr><th>要求</th><th>再训几轮 SFT</th><th>拒绝采样微调（RFT）</th><th>在线 DPO</th><th>PPO</th><th>RLOO</th><th>GRPO</th></tr></thead>
+      <tbody>
+        <tr><th>用不用自己生成的答案</th><td class="bad">不用</td><td class="good">用：采几个，只留对的</td><td class="good">用：采两个让评委比</td><td class="good">用</td><td class="good">用</td><td class="good">用</td></tr>
+        <tr><th>错的答案有没有用上</th><td>—</td><td class="bad">没有：扔掉</td><td class="good">有：当“坏的那个”</td><td class="good">有</td><td class="good">有</td><td class="good">有：被压低</td></tr>
+        <tr><th>基线（“这题一般得几分”）从哪来</th><td>—</td><td>—</td><td>—</td><td class="bad">价值模型，和策略一样大</td><td>同组其他答案的平均</td><td>同组平均，再除以标准差</td></tr>
+        <tr><th>显存里的模型</th><td class="good">1</td><td class="good">1</td><td>2～3</td><td class="bad">4</td><td class="good">1～2</td><td class="good">1～2（β = 0 时 1）</td></tr>
+        <tr><th>本机 TRL 1.19</th><td><code>SFTTrainer</code></td><td>自己拼：采样 + 过滤 + SFT</td><td>experimental 里</td><td class="bad">找不到 <code>PPOTrainer</code></td><td><code>RLOOTrainer</code></td><td><code>GRPOTrainer</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="pick-line"><b>本页学 GRPO</b>：错的答案也用上，不要价值模型，显存和 SFT 差不多，TRL 里现成。RLOO 和它几乎一样，只是基线算法略不同；RFT 是它的“只用正例”的简化版，在 ④ 的“为什么这样设计”里对比。</p>
+</section>
+
+<section id="s4" data-role="cg">
+  <div class="mech-h"><h2><span class="sn">④</span>原理：一步 GRPO 里发生的五件事</h2></div>
+  <div class="know">
+    <b>先知道这些</b>
+    <ul>
+      <li><b>优势</b>：奖励减组平均、除以组标准差；正的调高、负的压低（<a href="train-overview.html#m-grpo">后训练全景 · 机制 4</a>，那里有个可以点的计算器）。</li>
+      <li><b>奖励 <code>strict()</code></b>：格式是门槛，类型对 0.6、级别对 0.3、格式 0.1（<a href="train-reward.html#m-verify">奖励从哪来 · 机制 1</a>）。</li>
+      <li><b>采样温度</b>：温度 1.0 按模型给的概率原样抽，同一个提示每次抽出来的答案可能不同；温度 0 每次都一样（站 02 <a href="llm-sampling.html">采样</a>）。GRPO 要的正是“不同”。</li>
+      <li><b>接着训 LoRA</b>：GRPO 从 SFT 训出来的那份 LoRA 出发，只改 A、B 两个小矩阵（<a href="train-lora.html#m-lowrank">LoRA 微调 · 机制 1</a>）。</li>
+    </ul>
+  </div>
+
+  <h3 id="m-step">机制 1 · 一步：采样、打分、算优势、算 loss、更新</h3>
+  <figure>
+    <p class="swipe" aria-hidden="true">图比屏幕宽，左右滑动看全图 →</p>
+    <div class="fig-box">
+      <svg class="sv" viewBox="0 0 960 240" role="img" aria-label="一步 GRPO：一条告警的提示，用当前模型以温度 1 采 8 个答案；奖励函数给 8 个分；组内减平均除以标准差得到 8 个优势；每个答案的每个 token 的 loss 是负的优势乘以概率比值，按 token 平均；反向传播只更新 LoRA">
+        <g data-role="bk"><rect class="x-r" x="12" y="20" width="160" height="200" rx="10"/><text class="x-tc" x="24" y="42">① 提示</text><text class="x-t" x="24" y="66">一条告警</text><text class="x-ts" x="24" y="86">系统提示 + 告警</text><text class="x-ts" x="24" y="104">+ gold_type</text><text class="x-ts" x="24" y="122">+ gold_level</text><text class="x-ts" x="24" y="200">8 个答案 = 1 条告警</text></g>
+        <g data-role="cg"><rect class="x-r" x="196" y="20" width="170" height="200" rx="10"/><text class="x-tc" x="208" y="42">② 采样</text><text class="x-t" x="208" y="66">当前模型答 8 遍</text><text class="x-ts" x="208" y="86">温度 1.0</text><text class="x-ts" x="208" y="104">最多 24 个 token</text><text class="x-mono" x="208" y="140">{"type":"GC",…}</text><text class="x-mono" x="208" y="158">{"type":"数据库",…}</text><text class="x-mono dim" x="208" y="176">……</text></g>
+        <g data-role="rn"><rect class="x-r" x="390" y="20" width="140" height="200" rx="10"/><text class="x-tc" x="402" y="42">③ 打分</text><text class="x-t" x="402" y="66">strict() × 8</text><text class="x-mono" x="402" y="100">1.0  0.4</text><text class="x-mono" x="402" y="118">1.0  0.7</text><text class="x-mono" x="402" y="136">1.0  1.0</text><text class="x-mono" x="402" y="154">0.0  1.0</text></g>
+        <g data-role="cg"><rect class="x-r" x="554" y="20" width="150" height="200" rx="10"/><text class="x-tc" x="566" y="42">④ 优势</text><text class="x-t" x="566" y="66">减平均、除标准差</text><text class="x-ts" x="566" y="90">平均 0.76</text><text class="x-ts" x="566" y="108">全对 +0.63</text><text class="x-ts" x="566" y="126">0.4 的 −0.96</text><text class="x-ts" x="566" y="144">0 分的 −2.02</text></g>
+        <g data-role="of"><rect class="x-rs" x="728" y="20" width="220" height="200" rx="10"/><text class="x-tc" x="740" y="42">⑤ loss 和更新</text><text class="x-t" x="740" y="66">每个 token：</text><text class="x-mono" x="740" y="88">−A × 新概率/旧概率</text><text class="x-ts" x="740" y="108">比值裁剪在 1±0.2</text><text class="x-ts" x="740" y="126">按有效 token 数平均</text><text class="x-ts" x="740" y="144">（TRL 默认 dapo）</text><text class="x-ts" x="740" y="170">反向传播只到 LoRA</text><text class="x-ts" x="740" y="188">β = 0：不加 KL 项</text></g>
+        <line class="x-ed" x1="174" y1="120" x2="192" y2="120" marker-end="url(#xa)"/><line class="x-ed" x1="368" y1="120" x2="386" y2="120" marker-end="url(#xa)"/><line class="x-ed" x1="532" y1="120" x2="550" y2="120" marker-end="url(#xa)"/><line class="x-ed" x1="706" y1="120" x2="724" y2="120" marker-end="url(#xa)"/>
+      </svg>
+    </div>
+    <figcaption>本页的设置：每步 8 个答案，正好是一条告警的一组。③ 那 8 个分是示意，平均 0.76，标准差约 0.38，④ 的数字照公式算出来的。</figcaption>
+  </figure>
+  <ul class="pains">
+    <li class="mid">“新概率 / 旧概率”：旧的是采样时那一版模型给的概率。TRL 默认每批样本只更新一次（<code>num_iterations=1</code>），这时两版是同一个模型，比值恒为 1，裁剪不起作用；同一批样本反复用好几次时，裁剪才拦住“一步走太远”。</li>
+    <li class="mid">loss 本身的数值意义不大：β = 0 时，它的平均值在 0 附近晃，不像 SFT 那样一路往下降。看训练效果要看奖励曲线和评测，不看 loss。</li>
+  </ul>
+
+  <h3 id="m-signal">机制 2 · 哪些题有用：一组全对、全错的都白算</h3>
+  <p>奖励简化成“对 1、错 0”时，模型在某道题上答对率是 p，一组采 G 个，整组全对的概率是 p<sup>G</sup>，全错是 (1−p)<sup>G</sup>，这两种组的优势全是 0。TRL 在日志里记的 <code>frac_reward_zero_std</code> 就是这一类组占的比例。</p>
+  <div class="lab" data-role="cg" id="lab">
+    <h3 style="margin:0">实验台：一题的答对率和组大小，决定有多少组有梯度</h3>
+    <div class="guess" id="lab-guess">
+      <p>先猜：SFT 之后，某类告警模型答对率 95%。一组 8 个，有梯度（有对有错）的组大约占多少？</p>
+      <div class="opts">
+        <button type="button" data-g="a">三成多</button>
+        <button type="button" data-g="b">九成</button>
+        <button type="button" data-g="c">一半</button>
+      </div>
+      <p class="res" id="lab-guess-res" hidden></p>
+    </div>
+    <div class="knob-row">
+      <label for="k-p">这题的答对率 <b id="k-p-v">60%</b><input type="range" id="k-p" min="1" max="99" step="1" value="60"></label>
+      <label for="k-g">一组几个 G<select id="k-g"><option value="2">2</option><option value="4">4</option><option value="8" selected>8（TRL 默认）</option><option value="16">16</option><option value="32">32</option></select></label>
+    </div>
+    <div class="tiles4" id="lab-tiles"></div>
+    <p class="verdict-box" data-role="cg" id="lab-sum"></p>
+    <p class="tip">纯公式，不是训练实测。分诊的奖励有部分分（0.1、0.4、0.7），一组里类型都对、级别有对有错时也有梯度，所以真实的“白算”比例会比这里低一些；⑤ 的日志里有实测的 <code>frac_reward_zero_std</code>。</p>
+  </div>
+
+  <h3 id="m-clean">机制 3 · 奖励的标准答案要干净：SFT 用全部，GRPO 只用干净的</h3>
+  <p>奖励拿每条告警的 <code>gold_type</code>、<code>gold_level</code> 打分，标准答案错了，奖励就会把对的答案压低、错的答案调高。数据飞轮那页量过：“沉默”来源的标签错 20.7%，“改判”和“👍”只错 1.4% 和 2.0%。所以这一页的取舍是：</p>
+  <div class="tbl-wrap">
+    <table class="t">
+      <thead><tr><th>阶段</th><th>用哪些样本</th><th>为什么</th></tr></thead>
+      <tbody>
+        <tr><th>LoRA SFT</th><td>训练集前 320 条，三种来源都有</td><td>SFT 要的是量：先把格式和常见告警学会，少量错标签的影响被大量对的冲淡</td></tr>
+        <tr class="pick"><th><b>GRPO</b></th><td>训练集第 400 条以后，只要“改判”和“👍”</td><td>奖励直接由标准答案决定，错一个就是一次反向的推力；而且避开 SFT 见过的样本</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3 id="m-design">为什么这样设计：错的答案也要用上</h3>
+  <div class="design">
+    <div class="card" data-role="cg"><h3>GRPO：对的调高，错的压低</h3><ul class="pains"><li class="ok">同一组里，一个错的答案被压低，等于告诉模型“这条路别走”；对难题来说，这类信号常常比“再看一遍对的”更有用。</li><li class="ok">基线是组平均，不用另养一个价值模型。</li><li class="mid">代价：采样多，本机 2 核 CPU 上一步约 3 分钟；组全对、全错时白算。</li></ul></div>
+    <div class="card" data-role="other"><h3>拒绝采样微调（RFT）：只留对的，再做 SFT</h3><ul class="pains"><li class="ok">简单：采样、过滤、SFT 三步，没有新的 loss。</li><li class="bad">错的答案全扔了，模型从没被告知“哪种写法是错的”。</li><li class="bad">一组里对的越多，被重复学的越多：越会的越加强，难题反而分不到多少分量。</li></ul></div>
+  </div>
+  <div class="verdict" data-role="cg"><b>决定胜负的约束</b>：大模型训练里，最贵的是生成；生成出来的每一个答案，对的错的都应该变成信号。GRPO 用组内比较把每个答案都用上，又不用价值模型，所以成了“能自动判对错”这类任务的默认选择。</div>
+
+  <div class="two">
+    <div class="codebox"><div class="code-bar"><b>TRL 1.19：从 SFT 的 LoRA 接着做 GRPO</b><span>参数放到 ⑥</span></div><pre><code>base, tok = triage.load("Qwen/Qwen3-0.6B")
+model = PeftModel.from_pretrained(base, "train-lora/data/r16-n320/adapter",
+                                  is_trainable=True)          <span class="cm"># 接着训同一份 LoRA</span>
+ds = Dataset.from_list([{"prompt": p, "gold_type": t, "gold_level": l} ...])
+args = GRPOConfig(num_generations=8, per_device_train_batch_size=8,
+                  max_completion_length=24, temperature=1.0,
+                  learning_rate=2e-5, beta=0.0, max_steps=30, ...)
+trainer = GRPOTrainer(model=model, reward_funcs=for_trl(strict),
+                      args=args, train_dataset=ds, processing_class=tok)
+trainer.train()</code></pre></div>
+    <div class="card" data-role="of"><h4>Java 老朋友</h4><p>GRPO 像一个按 A/B 测试结果迭代的团队：同一个需求做 8 个版本，按验收测试的分数比高低，比平均好的方案多用一点，差的少用一点。</p><p>比方失效的地方：团队会总结“为什么这个方案好”，GRPO 不会，它只是把高分答案里每个 token 的概率都调高一点，包括那些和得分无关的 token。所以奖励之外的东西（措辞、长度）也会悄悄跟着变。</p></div>
+  </div>
+</section>
+
+<section id="s5" data-role="cg">
+  <div class="mech-h"><h2><span class="sn">⑤</span>亲眼看到：30 步 GRPO，日志里每个数在说什么</h2></div>
+  <p>起点是 <a href="train-lora.html">LoRA 那页</a>训出来的 LoRA（48 条评测集上类型 100%、级别 46%）。题目是训练集第 400 条以后、来源为改判或 👍 的 30 条告警，一步一条，每条采 8 个答案，用 <code>strict()</code> 打分。本机 2 核 CPU，fp32。</p>
+  <ol class="steps-out">
+    <li><b>1 前置</b><span>数据飞轮那页的 <code>train.jsonl</code>，LoRA 那页的 <code>train-lora/data/r16-n320/adapter</code>，奖励那页的 <code>reward.py</code>。</span></li>
+    <li><b>2 运行</b><span><code>EVAL_BEFORE=0 uv run python train-grpo/grpo_triage.py</code>：GRPO 前的分数就是 LoRA 那页训完的分数，跳过省 4 分钟。</span></li>
+    <li><b>3 看每一步</b><span>每步一行日志，先看 <code>reward</code>、<code>reward_std</code>、<code>frac_reward_zero_std</code>，再看 <code>completions/clipped_ratio</code>，最后才看 <code>loss</code>。</span></li>
+    <li><b>4 看评测</b><span>训完在同两份评测集上考一次，和 SFT 之后的分数放在一起比。</span></li>
+  </ol>
+  <div class="codebox"><div class="code-bar"><span class="tag-real">实测</span><b>第 3 步的日志（节选）</b><span>2026-11-30 · 2 核 ARM · TRL 1.19</span></div><pre class="console">{'reward': '0.85', 'reward_std': '0.1604'        <span class="c"># 8 个答案：4 个 1.0（全对）、4 个 0.7（类型对、级别错）</span>
+ 'frac_reward_zero_std': '0'                     <span class="c"># 这一组有对有错，有梯度</span>
+ 'completions/mean_length': '14', 'completions/clipped_ratio': '0'   <span class="c"># 答案 14 个 token，没有被截断</span>
+ 'entropy': '0.09241'                            <span class="c"># 模型对下一个 token 很有把握：SFT 之后答案已经很“定”了</span>
+ 'loss': '-2.065e-07', 'grad_norm': '0.3696'     <span class="c"># loss 约等于 0，梯度不是 0（坑 1）</span>
+ 'step_time': '170.8'}                           <span class="c"># 一步约 3 分钟：生成 8 个答案 + 前向反向</span></pre></div>
+  <figure>
+    <p class="swipe" aria-hidden="true">图比屏幕宽，左右滑动看全图 →</p>
+    <div class="fig-box">
+<svg class="sv" viewBox="0 0 960 300" role="img" aria-label="GRPO 30 步的奖励和组内标准差：每步一道题，奖励在 0.18 到 0.93 之间上下跳，没有单调上升；第 15、28 步组内标准差为 0">
+<line x1="56" y1="176.0" x2="940" y2="176.0" class="gc-gl"/><text class="gc-ax" x="48" y="180.0" text-anchor="end">0</text>
+<line x1="56" y1="101.0" x2="940" y2="101.0" class="gc-gl"/><text class="gc-ax" x="48" y="105.0" text-anchor="end">0.5</text>
+<line x1="56" y1="26.0" x2="940" y2="26.0" class="gc-gl"/><text class="gc-ax" x="48" y="30.0" text-anchor="end">1</text>
+<text class="gc-ax" x="56" y="16">每步平均奖励（8 个答案，温度 1.0）</text>
+<line x1="56" y1="266.0" x2="940" y2="266.0" class="gc-gl"/><text class="gc-ax" x="48" y="270.0" text-anchor="end">0</text>
+<line x1="56" y1="214.0" x2="940" y2="214.0" class="gc-gl"/><text class="gc-ax" x="48" y="218.0" text-anchor="end">0.4</text>
+<text class="gc-ax" x="56" y="206">组内标准差 reward_std</text>
+<rect class="gc-br" x="61.6" y="99.1" width="18.3" height="76.9"/>
+<rect class="gc-bs" x="61.6" y="224.6" width="18.3" height="41.4"/>
+<text class="gc-ax" x="70.7" y="292" text-anchor="middle">1</text>
+<rect class="gc-br" x="91.1" y="76.6" width="18.3" height="99.4"/>
+<rect class="gc-bs" x="91.1" y="233.4" width="18.3" height="32.6"/>
+<rect class="gc-br" x="120.5" y="48.5" width="18.3" height="127.5"/>
+<rect class="gc-bs" x="120.5" y="245.1" width="18.3" height="20.9"/>
+<rect class="gc-br" x="150.0" y="42.9" width="18.3" height="133.1"/>
+<rect class="gc-bs" x="150.0" y="245.8" width="18.3" height="20.2"/>
+<rect class="gc-br" x="179.5" y="82.2" width="18.3" height="93.8"/>
+<rect class="gc-bs" x="179.5" y="220.6" width="18.3" height="45.4"/>
+<text class="gc-ax" x="188.6" y="292" text-anchor="middle">5</text>
+<rect class="gc-br" x="208.9" y="42.9" width="18.3" height="133.1"/>
+<rect class="gc-bs" x="208.9" y="245.8" width="18.3" height="20.2"/>
+<rect class="gc-br" x="238.4" y="91.6" width="18.3" height="84.4"/>
+<rect class="gc-bs" x="238.4" y="218.9" width="18.3" height="47.1"/>
+<rect class="gc-br" x="267.9" y="48.5" width="18.3" height="127.5"/>
+<rect class="gc-bs" x="267.9" y="245.1" width="18.3" height="20.9"/>
+<rect class="gc-br" x="297.3" y="59.8" width="18.3" height="116.2"/>
+<rect class="gc-bs" x="297.3" y="247.9" width="18.3" height="18.1"/>
+<rect class="gc-br" x="326.8" y="65.4" width="18.3" height="110.6"/>
+<rect class="gc-bs" x="326.8" y="252.2" width="18.3" height="13.8"/>
+<text class="gc-ax" x="335.9" y="292" text-anchor="middle">10</text>
+<rect class="gc-br" x="356.3" y="65.4" width="18.3" height="110.6"/>
+<rect class="gc-bs" x="356.3" y="227.4" width="18.3" height="38.6"/>
+<rect class="gc-br" x="385.7" y="65.4" width="18.3" height="110.6"/>
+<rect class="gc-bs" x="385.7" y="252.2" width="18.3" height="13.8"/>
+<rect class="gc-br" x="415.2" y="54.1" width="18.3" height="121.9"/>
+<rect class="gc-bs" x="415.2" y="245.8" width="18.3" height="20.2"/>
+<rect class="gc-br" x="444.7" y="76.6" width="18.3" height="99.4"/>
+<rect class="gc-bs" x="444.7" y="217.4" width="18.3" height="48.6"/>
+<rect class="gc-bz" x="474.1" y="71.0" width="18.3" height="105.0"/>
+<rect class="gc-bz" x="474.1" y="266.0" width="18.3" height="0.0"/>
+<text class="gc-an" x="483.3" y="65.0" text-anchor="middle">全 0.7</text>
+<text class="gc-an" x="483.3" y="262.0" text-anchor="middle">0</text>
+<text class="gc-ax" x="483.3" y="292" text-anchor="middle">15</text>
+<rect class="gc-br" x="503.6" y="37.2" width="18.3" height="138.8"/>
+<rect class="gc-bs" x="503.6" y="247.9" width="18.3" height="18.1"/>
+<rect class="gc-br" x="533.1" y="149.8" width="18.3" height="26.2"/>
+<rect class="gc-bs" x="533.1" y="247.9" width="18.3" height="18.1"/>
+<rect class="gc-br" x="562.5" y="65.4" width="18.3" height="110.6"/>
+<rect class="gc-bs" x="562.5" y="252.2" width="18.3" height="13.8"/>
+<rect class="gc-br" x="592.0" y="71.0" width="18.3" height="105.0"/>
+<rect class="gc-bs" x="592.0" y="229.9" width="18.3" height="36.1"/>
+<rect class="gc-br" x="621.5" y="121.6" width="18.3" height="54.4"/>
+<rect class="gc-bs" x="621.5" y="222.1" width="18.3" height="43.9"/>
+<text class="gc-ax" x="630.6" y="292" text-anchor="middle">20</text>
+<rect class="gc-br" x="650.9" y="65.4" width="18.3" height="110.6"/>
+<rect class="gc-bs" x="650.9" y="252.2" width="18.3" height="13.8"/>
+<rect class="gc-br" x="680.4" y="54.1" width="18.3" height="121.9"/>
+<rect class="gc-bs" x="680.4" y="245.8" width="18.3" height="20.2"/>
+<rect class="gc-br" x="709.9" y="129.1" width="18.3" height="46.9"/>
+<rect class="gc-bs" x="709.9" y="229.6" width="18.3" height="36.4"/>
+<rect class="gc-br" x="739.3" y="99.1" width="18.3" height="76.9"/>
+<rect class="gc-bs" x="739.3" y="224.6" width="18.3" height="41.4"/>
+<rect class="gc-br" x="768.8" y="59.8" width="18.3" height="116.2"/>
+<rect class="gc-bs" x="768.8" y="247.9" width="18.3" height="18.1"/>
+<text class="gc-ax" x="777.9" y="292" text-anchor="middle">25</text>
+<rect class="gc-br" x="798.3" y="59.8" width="18.3" height="116.2"/>
+<rect class="gc-bs" x="798.3" y="225.6" width="18.3" height="40.4"/>
+<rect class="gc-br" x="827.7" y="54.1" width="18.3" height="121.9"/>
+<rect class="gc-bs" x="827.7" y="245.8" width="18.3" height="20.2"/>
+<rect class="gc-bz" x="857.2" y="71.0" width="18.3" height="105.0"/>
+<rect class="gc-bz" x="857.2" y="266.0" width="18.3" height="0.0"/>
+<text class="gc-an" x="866.3" y="65.0" text-anchor="middle">全 0.7</text>
+<text class="gc-an" x="866.3" y="262.0" text-anchor="middle">0</text>
+<rect class="gc-br" x="886.7" y="132.9" width="18.3" height="43.1"/>
+<rect class="gc-bs" x="886.7" y="245.8" width="18.3" height="20.2"/>
+<rect class="gc-br" x="916.1" y="82.2" width="18.3" height="93.8"/>
+<rect class="gc-bs" x="916.1" y="220.6" width="18.3" height="45.4"/>
+<text class="gc-ax" x="925.3" y="292" text-anchor="middle">30</text>
+</svg>
+    </div>
+    <figcaption>本机实测的 30 步。每步只有一道题，奖励高低主要看这道题对模型难不难，所以曲线上下跳，不会一路往上走。红色的第 15、28 步，8 个答案全是 0.7 分（类型对、级别错），组内没有差别，这两步白算（坑 2）。</figcaption>
+  </figure>
+  <div class="codebox"><div class="code-bar"><span class="tag-real">实测</span><b>训完的评测</b><span>贪心解码，和 LoRA 那页同一套评测</span></div><pre class="console">GRPO 30 步，86.6 分钟
+[GRPO 后 · 48 条] 48 条  JSON 100%  类型 98%  级别 46%  都对 46%  平均奖励 0.825  4.80s/条
+[GRPO 后 · 200 条留出集] 200 条  JSON 100%  类型 98%  级别 58%  都对 57%  平均奖励 0.866  4.65s/条</pre></div>
+  <div class="tbl-wrap">
+    <table class="t">
+      <thead><tr><th>评测集</th><th>底座</th><th>+ LoRA SFT</th><th>+ GRPO 30 步</th></tr></thead>
+      <tbody>
+        <tr><th>48 条固定评测集 · 类型</th><td class="bad">23%</td><td class="good">100%</td><td>98%</td></tr>
+        <tr><th>48 条固定评测集 · 级别</th><td class="bad">31%</td><td>46%</td><td>46%</td></tr>
+        <tr><th>48 条 · 平均奖励</th><td>—</td><td>0.84</td><td>0.83</td></tr>
+        <tr><th>200 条留出集（复核标签）· 类型</th><td class="bad">19%</td><td class="good">100%</td><td>98%</td></tr>
+        <tr><th>200 条留出集 · 级别</th><td class="bad">28%</td><td>58%</td><td>58%</td></tr>
+        <tr><th>200 条留出集 · 平均奖励</th><td class="bad">0.19</td><td class="good">0.872</td><td>0.866</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="lab-res" data-role="cg"><b>读出来的结论</b><ul>
+    <li><b>机制每一步都看得见</b>：30 步里 28 步，一组 8 个答案有对有错（多半是类型都对、级别有对有错），优势把对的调高、错的压低；loss 一直在 0 附近，<code>grad_norm</code> 在 0.2～2 之间，权重在变（<a href="#p-loss">坑 1</a>）。</li>
+    <li><b>两步白算，日志却没记</b>：第 15、28 步 8 个答案全是 0.7 分，这两步没有信号；<code>frac_reward_zero_std</code> 却记成 0，原因是浮点误差（<a href="#p-isclose">坑 3</a>）。</li>
+    <li><b>奖励曲线不往上走</b>：每步只有一道题，奖励高低主要看这道题难不难；判断训没训好，要看训完的评测。</li>
+    <li><b>这 30 步没有让模型变好</b>：留出集上类型 100% → 98%（4 条变错），级别 58% 不动，平均奖励 0.872 → 0.866。30 道题、每步一道，对“按阈值比大小”这种规则太少，梯度方向全看那一道题，噪声很大。GPU 上的常见设置是每步几十道题、训几百步，这台机器上要几十个小时。</li>
+    <li><b>门禁说了算</b>：GRPO 版本不比 SFT 版本好，<a href="serve-open-models.html">部署</a>那页用 SFT 的 LoRA。级别照<a href="train-when-worth.html">值不值得训</a>那页的分工交给代码算。全景第 ⑧ 站的三列对比，干的就是这件事。</li>
+    <li><b>时间</b>：每步约 173 秒，30 步 86.6 分钟；加上两份评测，一共 106 分钟。</li>
+  </ul></div>
+  <div class="verdict" data-role="done"><b>到这里已经能交差了</b>：GRPO 的整条流程跑通了：从 SFT 的 LoRA 出发，采样、打分、更新，训完评测，再和 SFT 比。这一版没过门禁，部署用 SFT 的 LoRA；要让 GRPO 真起作用，得有更多题、更多步，换到 GPU 上跑。<br><b>已知还没处理的细节</b>：loss 为什么不能看（<a href="#p-loss">坑 1</a>），白算的组（<a href="#p-zero">坑 2</a>、<a href="#p-isclose">坑 3</a>），为什么要先 SFT（<a href="#p-nosft">坑 4</a>），标准答案的噪声（<a href="#p-gold">坑 5</a>），奖励被钻空子（<a href="#p-hack">坑 6</a>），长度上限（<a href="#p-trunc">坑 7</a>）。</div>
+</section>
+
+<section id="s6" data-role="pd">
+  <div class="mech-h"><h2><span class="sn">⑥</span>细节：注意事项、规范、优化</h2></div>
+  <h3>第一圈 · 注意事项</h3>
+  <div class="pits">
+    <div class="pit" id="p-loss"><b><em>1</em>盯着 loss 判断训得好不好<span class="seen">实测</span><a class="rootmark" href="#m-step">← ④ 机制 1</a></b>
+      <dl><dt>现象</dt><dd>本页 30 步里 27 步的 loss 在 ±5×10⁻⁷ 以内，剩下 3 步也不到 0.01，看起来像什么都没发生；同一时间 <code>grad_norm</code> 在 0.2 到 2 之间，LoRA 的权重一直在变。</dd><dt>根源</dt><dd>β = 0、每批只更新一次时，新旧概率的比值恒为 1，loss 就是“优势 × 1”的平均。优势是减过组平均的，一组 8 个加起来正好是 0；本页 8 个答案又一样长（14 个 token），平均下来就是 0；第 23 步有一个答案长了 1 个 token，loss 才变成 0.0099。但梯度不是 0：每个答案的梯度方向不同，乘上各自的优势再相加，不会抵消。</dd><dt>做法</dt><dd class="fix">看 <code>reward</code>、<code>reward_std</code>、<code>frac_reward_zero_std</code> 三条曲线，再隔几步在固定评测集上评一次；loss 只用来发现 NaN。</dd></dl>
+    </div>
+    <div class="pit" id="p-zero"><b><em>2</em>一组 8 个答案一模一样，这一步白算<a class="rootmark" href="#m-signal">← ④ 机制 2</a></b>
+      <dl><dt>现象</dt><dd><code>frac_reward_zero_std</code> 接近 1，奖励曲线一动不动，CPU 却照样每步算了三分钟。</dd><dt>根源</dt><dd>组内奖励全一样，优势全是 0，这一组对梯度没有贡献。两个常见原因：温度太低，8 次采样几乎一样；题目对当前模型太简单（全对）或太难（全错）。</dd><dt>做法</dt><dd class="fix">温度用 1.0（TRL 默认）；训练前先用 SFT 模型在候选题上每题采 8 个，挑“有对有错”的题。本页第 15、28 步，8 个答案全是 0.7 分（类型对、级别错），这两步白算。</dd></dl>
+    </div>
+    <div class="pit" id="p-isclose"><b><em>3</em>frac_reward_zero_std 记成 0，其实这一组白算了<span class="seen">实测</span><span class="rootmark">实现细节</span></b>
+      <dl><dt>现象</dt><dd>第 15、28 步 8 个答案全是 0.7 分，日志里 <code>frac_reward_zero_std</code> 却是 0，<code>reward_std</code> 是 6.372×10⁻⁸。</dd><dt>根源</dt><dd>8 个 0.7 在 float32 里求平均，得到 0.69999993，每个答案减平均后剩 6×10⁻⁸，标准差也就不是 0。TRL 1.19 用 <code>torch.isclose</code> 判断“标准差是不是 0”，默认绝对容差是 1e-8，判成了“不是”。优势算出来约 0.0006，一组都是同一个符号，<code>grad_norm</code> 只有 0.0006，实际上什么也没学。本机用 torch 复现过这组数。</dd><dt>做法</dt><dd class="fix">别只信 <code>frac_reward_zero_std</code>，把 <code>reward_std</code> 小于 1e-6 的步也算作白算；奖励设计成整数分值（比如 0、1、6、7、10）再统一缩放，也能避开这类舍入。</dd></dl>
+    </div>
+    <div class="pit" id="p-nosft"><b><em>4</em>跳过 SFT，直接在底座上做 GRPO<a class="rootmark" href="#m-signal">← ④ 机制 2</a></b>
+      <dl><dt>现象</dt><dd>奖励曲线在低位趴很久，几十步不见起色。</dd><dt>根源</dt><dd>底座在 <code>strict()</code> 下类型只对 19%（LoRA 那页实测），一组 8 个大多只拿格式分 0.1，组内差别小、偶尔才冒出一个对的。GRPO 只会“在模型已经偶尔做对的方向上加码”，从来没做对过的，它学不出来。</dd><dt>做法</dt><dd class="fix">先 SFT 把格式和常见题学会，再用 GRPO 磨还会错的那部分（<a href="train-overview.html#p-rl-first">后训练全景 · 坑 1</a>）。</dd></dl>
+    </div>
+    <div class="pit" id="p-gold"><b><em>5</em>奖励的标准答案带错<a class="rootmark" href="#m-clean">← ④ 机制 3</a></b>
+      <dl><dt>现象</dt><dd>训练奖励在涨，留出集上某一类反而变差。</dd><dt>根源</dt><dd>标准答案错的那条题，奖励会给错的答案高分、给对的答案低分，优势方向整个反了。SFT 里一条错标签只是“多背一条”，GRPO 里它是“往错的方向推一把”。</dd><dt>做法</dt><dd class="fix">训练题只用改判和 👍 两种来源（标签错 2% 左右）；沉默来源的标签错 20.7%，不进 GRPO。</dd></dl>
+    </div>
+    <div class="pit" id="p-hack"><b><em>6</em>奖励涨了，评测没涨<a class="rootmark" href="#m-step">← ④ 机制 1</a></b>
+      <dl><dt>现象</dt><dd>训练奖励一路走高，固定评测集上的分数不动，甚至往下走。</dd><dt>根源</dt><dd>GRPO 往“奖励高”的方向推，不管奖励量的是不是你要的东西。奖励有漏洞（比如关键词版奖励，四个类型全写上也给满分），模型就会钻进去。</dd><dt>做法</dt><dd class="fix">奖励函数先写单元测试，把已知的骗法都列进去（<a href="train-reward.html">奖励从哪来</a>的 <code>CANDIDATES</code>）；训练时隔几步在固定评测集上评一次，两条曲线一起看。</dd></dl>
+    </div>
+    <div class="pit" id="p-trunc"><b><em>7</em>答案被长度上限截断，对的也被压低<span class="seen">实测</span><a class="rootmark" href="#m-step">← ④ 机制 1</a></b>
+      <dl><dt>现象</dt><dd>思考型模型做 GRPO，奖励越训越低，答案越来越短或干脆不收尾。</dd><dt>根源</dt><dd>写到 <code>max_completion_length</code> 还没写完的答案，JSON 不完整，<code>strict()</code> 给 0 分，优势是负的，模型被推着“别这么写”，哪怕前面的思路是对的。</dd><dt>做法</dt><dd class="fix">上限按真实长度留足余量，看 <code>completions/clipped_ratio</code>；截断难免时开 <code>mask_truncated_completions=True</code>，被截断的答案不进 loss。本页答案都是 14 个 token，上限 24，截断比例 0。</dd></dl>
+    </div>
+  </div>
+
+  <h3>第二圈 · 使用规范</h3>
+  <ul class="rules-list">
+    <li><b>从 SFT 之后的模型出发</b>：防坑 4。</li>
+    <li><b>开训前先“试采”</b>：用起点模型在候选题上每题采 8 个，算一遍有多少组全对、全错，挑有对有错的题。防坑 2。</li>
+    <li><b>看三条曲线加一份固定评测，不看 loss</b>：防坑 1、坑 3、坑 6。</li>
+    <li><b>奖励函数先写单元测试，训练题只用干净标签</b>：防坑 5、坑 6。</li>
+    <li><b>长度上限留余量，盯 <code>clipped_ratio</code></b>：防坑 7。</li>
+    <li><b>CPU 上写明 <code>bf16=False</code></b>：TRL 默认开 bf16，没有 bf16 指令的 CPU 会慢到走不动（<a href="train-lora.html#p-bf16">LoRA 那页 · 坑 6</a>）。</li>
+  </ul>
+
+  <h3>第三圈 · 优化和深处</h3>
+  <div class="two">
+    <div class="card" data-role="of"><h4>β 和参考模型</h4><p>β 是 KL 惩罚的系数，防止模型离起点太远。TRL 1.19 默认 β = 0：不加载参考模型，省一份显存、少算一次前向。DeepSeekMath 的原始 GRPO 用 β = 0.04；TRL 的文档里引了 DeepSeek-R1 用 0.001。训练步数少、学习率小时，β = 0 一般问题不大；步数一多，奖励又有漏洞，就该开一点。</p></div>
+    <div class="card" data-role="cg"><h4>优势要不要除以标准差</h4><p><code>scale_rewards</code> 默认 <code>"group"</code>：减组平均、再除以组标准差。Dr. GRPO 那篇论文认为“除以标准差”会偏心：几乎全对、只错一个的组，标准差很小，优势被放大。TRL 给了 <code>"batch"</code>（除以整批的标准差）和 <code>"none"</code>（不除）两种替代。loss 的平均方式 <code>loss_type</code> 默认 <code>"dapo"</code>：按整批的 token 数平均，长答案和短答案里的每个 token 分量一样。</p></div>
+  </div>
+  <div class="two">
+    <div class="card" data-role="bk"><h4>时间花在哪</h4><p>本页每步约 173 秒，30 步 86.6 分钟（实测）。对照 LoRA 那页：同样 8 条、两百多 token 的前向加反向，每步约 141 秒；所以这里生成 8 个 14 token 的答案只占三十来秒，大头是前向和反向（估算）。答案一长（思考型模型动辄几千 token），生成就成了大头：一个 token 一个 token 往外写，很难并行。GPU 上的常见做法是 <code>use_vllm=True</code>：生成交给 vLLM（<a href="serve-open-models.html">部署</a>那页的推理引擎），训练还在 PyTorch 里。</p></div>
+    <div class="card" data-role="pd"><h4>同一批答案用几次</h4><p><code>num_iterations</code> 默认 1：每批答案只更新一次，新旧概率比恒为 1，裁剪（ε = 0.2）不起作用。设成 2～4，同一批答案能多更新几次、生成的成本摊薄了；这时比值会偏离 1，裁剪开始拦住“一步走太远”。</p></div>
+  </div>
+
+  <h3>下一圈</h3>
+  <ul class="next">
+    <li><b>多轮、带工具的 RL</b>：agent 在环境里调几轮工具，最后才拿奖励；奖励怎么分到每一轮上。</li>
+    <li><b>奖励模型 + GRPO</b>：开放式回答没法写规则判对错，换成奖励模型打分，防钻空子更难。</li>
+    <li><b>DAPO、Dr. GRPO 的改动</b>：非对称裁剪、去掉标准差归一、动态采样（只留有对有错的组），逐条对比。</li>
+    <li><b>用 vLLM 加速 GRPO</b>：<code>use_vllm=True</code> 的 colocate 和 server 两种模式，GPU 上实测每步时间。</li>
+  </ul>
+</section>
+
+<section id="loop" data-role="other">
+  <div class="mech-h"><h2><span class="sn">↺</span>回到⑤：改一改</h2></div>
+  <ol class="rules-list">
+    <li><b>把温度降到 0.3</b>：<code>grpo_triage.py</code> 里改 <code>temperature</code>，<code>STEPS=5</code> 跑一次。<code>frac_reward_zero_std</code> 和 <code>reward_std</code> 会怎么变？（坑 2）</li>
+    <li><b>奖励只看类型</b>：级别交给代码算，把 <code>strict()</code> 改成只按类型给分。SFT 之后类型已经 100%，这一回 GRPO 还有东西可学吗？先猜 <code>frac_reward_zero_std</code>。（机制 2）</li>
+    <li><b>先试采再挑题</b>：写一个脚本，用 SFT 的 LoRA 在 100 道候选题上每题采 8 个，只留有对有错的题，再跑 30 步。和本页的结果比。（第二圈第 2 条）</li>
+  </ol>
+  <h3>自测</h3>
+  <div class="faq">
+    <details><summary>1. 用一句话说出这一页的精华</summary><p>GRPO 让模型对同一道题答一组，用奖励给每个答案打分，比组平均好的调高、差的压低；不用价值模型，错的答案也变成信号。它只会在模型偶尔做对的方向上加码，所以要先 SFT、题要有对有错、奖励的标准答案要干净。</p></details>
+    <details><summary>2. 为什么 loss 一直在 0 附近，模型却在变？</summary><p>β = 0、每批只更新一次时，loss 是“优势 × 1”的平均，组内优势加起来是 0，所以 loss ≈ 0。梯度是每个答案的梯度乘上各自的优势再相加，方向各不相同，不会抵消，所以 <code>grad_norm</code> 不为 0，权重在变。</p><p class="from">从 ④ 机制 1 推出。</p></details>
+    <details><summary>3. 预测：组大小从 8 改成 2，会怎样？</summary><p>每步便宜很多，但“一组全对或全错”的概率大增：答对率 90% 的题，两个都对的概率是 81%，这一组白算；剩下有对有错的组，优势只有 +1 和 −1 两个值，信号很粗。</p><p class="from">从 ④ 机制 2 的公式推出，实验台可以验证。</p></details>
+    <details><summary>4. 预测：奖励只看类型，GRPO 还能学到什么？</summary><p>几乎学不到。SFT 之后类型已经 100%，温度 1.0 时偶尔会采出错的类型，那几组有一点信号；绝大多数组全对，<code>frac_reward_zero_std</code> 接近 1。要 GRPO 有事做，奖励得量模型还没做好的东西。</p><p class="from">从 ④ 机制 2 和 LoRA 那页的实测推出。</p></details>
+    <details><summary>5. 预测：GRPO 的训练题里混进两成错标签，会怎样？</summary><p>那两成题上，奖励给错答案高分、给对答案低分，优势方向反了，模型被往错的方向推；对的那八成又往对的方向推，两股力拉扯，进步变慢，错标签集中的那一类还可能退步。</p><p class="from">从 ④ 机制 3 推出。</p></details>
+    <details><summary>6. 放回全景：第 ⑦ 站前后各是什么？如果这一站奖励函数有漏洞，整条链路会怎样？</summary><p>前面第 ⑥ 站用 LoRA 做完 SFT，第 ④ 站写好了奖励；后面第 ⑧ 站离线评测、过门禁。奖励有漏洞时，GRPO 的训练奖励一路涨，模型学会了钻空子；第 ⑧ 站的固定评测集（不看奖励，直接比答案）分数不涨甚至下降，门禁拦住，链路退回第 ④ 站修奖励。没有第 ⑧ 站，这个模型就上线了。</p><p class="from">从全景的 10 站和坑 6 推出。</p></details>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>档位：标准。本机跑过（2026-11-30，2 核 ARM Neoverse N1、无 GPU，Python 3.13，torch 2.15 CPU、transformers 5.24、peft 0.22、TRL 1.19，fp32）：⑤ 的 30 步 GRPO（86.6 分钟）和每步日志、奖励曲线、训完在 48 条评测集和 200 条留出集上的分数；底座和 SFT 的奖励是用存下来的输出按同一个 <code>strict()</code> 重算的；坑 3 的浮点误差用 torch 复现过。按源码（TRL 1.19 <code>grpo_config.py</code>、<code>grpo_trainer.py</code>，已核对）：<code>beta</code> 默认 0.0、<code>num_iterations</code> 1、<code>epsilon</code> 0.2、<code>loss_type</code> 默认 <code>"dapo"</code>、<code>scale_rewards</code> 的三种取值、<code>use_vllm</code> 和 <code>mask_truncated_completions</code>、<code>reward_std</code> 和 <code>frac_reward_zero_std</code> 的算法。按论文：DeepSeekMath（GRPO，β = 0.04）、DAPO、Dr. GRPO。④ 实验台是纯公式，在 node 里核对过。估算：每步时间里生成和训练各占多少。</p>
+  <p>相关：<a href="pano-11-trace-to-small-model.html">全景：从线上 trace 到一个更准的小模型</a> · <a href="train-overview.html">后训练全景</a> · <a href="train-reward.html">奖励从哪来</a> · <a href="train-lora.html">LoRA 微调</a> · <a href="serve-open-models.html">部署开源模型</a> · <a href="roadmap.html#st11">AI 地图站 11</a></p>
+</footer>
+<script>
+/*SIM-START*/
+// 纯函数，不碰 DOM。把奖励简化成“对 1 / 错 0”：模型在某一题上答对的概率是 p，一组采 G 个。
+// 一组全对的概率 p^G，全错 (1-p)^G；两者都没有梯度（优势全是 0）。
+function useful(p, G) { return 1 - Math.pow(p, G) - Math.pow(1 - p, G); }
+function atLeastOne(p, G) { return 1 - Math.pow(1 - p, G); }
+function explain(p, G) {
+  const u = useful(p, G), pct = Math.round(u * 100);
+  let s = "这道题答对率 " + Math.round(p * 100) + "%、一组 " + G + " 个时，" + pct + "% 的组里有对有错、有梯度；其余 " + (100 - pct) + "% 的组全对或全错，白算。";
+  if (p >= 0.9) s += "SFT 之后的简单题大多落在这里：越学越好，能学的题越来越少。";
+  else if (p <= 0.15) s += "模型几乎不会：一组 " + G + " 个里至少冒出一个对的概率只有 " + Math.round(100 * atLeastOne(p, G)) + "%；G 加到 32 能升到 " + Math.round(100 * atLeastOne(p, 32)) + "%，生成量却是 " + (32 / G) + " 倍。先 SFT 更划算。";
+  else s += "这个难度的题对 GRPO 最有价值。";
+  return s;
+}
+/*SIM-END*/
+
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  function draw() {
+    const p = +$("#k-p").value / 100, G = +$("#k-g").value;
+    $("#k-p-v").textContent = Math.round(p * 100) + "%";
+    const u = useful(p, G);
+    $("#lab-tiles").innerHTML =
+      '<div class="tile" data-role="done"><small>一组全对</small><b>' + Math.round(100 * Math.pow(p, G)) + '%</b><span>p<sup>G</sup></span></div>' +
+      '<div class="tile" data-role="bad"><small>一组全错</small><b>' + Math.round(100 * Math.pow(1 - p, G)) + '%</b><span>(1−p)<sup>G</sup></span></div>' +
+      '<div class="tile" data-role="cg"><small>有梯度的组</small><b>' + Math.round(100 * u) + '%</b><span>有对有错</span></div>' +
+      '<div class="tile" data-role="of"><small>至少一个对的</small><b>' + Math.round(100 * atLeastOne(p, G)) + '%</b><span>1−(1−p)<sup>G</sup></span></div>';
+    $("#lab-sum").textContent = explain(p, G);
+  }
+  $("#k-p").addEventListener("input", draw);
+  $("#k-g").addEventListener("change", draw);
+  const ANSWER = "a";
+  $$("#lab-guess .opts button").forEach(btn => btn.addEventListener("click", () => {
+    $$("#lab-guess .opts button").forEach(x => { x.classList.remove("right", "wrong"); x.setAttribute("aria-pressed", "false"); });
+    btn.setAttribute("aria-pressed", "true");
+    const ok = btn.dataset.g === ANSWER;
+    btn.classList.add(ok ? "right" : "wrong");
+    if (!ok) $('#lab-guess [data-g="' + ANSWER + '"]').classList.add("right");
+    $("#k-p").value = "95"; $("#k-g").value = "8"; draw();
+    const g = $("#lab-guess-res"); g.hidden = false;
+    g.textContent = (ok ? "猜对了。" : "不是这个。") + explain(0.95, 8);
+  }));
+  draw();
+})();
+</script>
+
+<script id="tocx-js">
+(function () {
+  var bar = document.querySelector('nav.topbar .tb-in');
+  if (!bar || bar.querySelector('.tocx-steps, .tocx-dd')) return;
+  var route = document.querySelector('main nav.route');
+  var items = [], btn = null, panel = null;
+
+  function margin(t) {
+    try { if (getComputedStyle(t).scrollMarginTop === '0px') t.style.scrollMarginTop = '64px'; } catch (e) {}
+  }
+  if (route) {
+    var nav = document.createElement('nav');
+    nav.className = 'tocx-steps';
+    nav.setAttribute('aria-label', '六步跳转');
+    [].forEach.call(route.querySelectorAll('a[href^="#"]'), function (r) {
+      var id = r.getAttribute('href').slice(1), t = document.getElementById(id);
+      if (!t) return;
+      var b = r.querySelector('b'), num = b ? b.textContent.trim() : '';
+      var label = r.textContent.replace(num, '').trim();
+      var a = document.createElement('a');
+      a.href = '#' + id; a.title = (num + ' ' + label).trim();
+      a.innerHTML = '<b></b><span></span>';
+      a.firstChild.textContent = num; a.lastChild.textContent = label;
+      nav.appendChild(a); items.push({ a: a, t: t }); margin(t);
+    });
+    if (!items.length) return;
+    bar.appendChild(nav);
+    document.documentElement.classList.add('tocx-on');
+  } else {
+    var hs = document.querySelectorAll('main h2');
+    if (hs.length < 3) return;
+    var dd = document.createElement('div');
+    dd.className = 'tocx-dd';
+    dd.innerHTML = '<button type="button" class="tocx-btn" aria-expanded="false" aria-controls="tocx-panel">目录 ▾</button><div class="tocx-panel" id="tocx-panel" hidden></div>';
+    btn = dd.firstChild; panel = dd.lastChild;
+    var used = {};
+    [].forEach.call(hs, function (h, i) {
+      var t = h.closest('section[id]');
+      if (!t || used[t.id]) t = h;
+      if (!t.id) t.id = 'tocx-' + (i + 1);
+      used[t.id] = 1;
+      var c = h.cloneNode(true);
+      [].forEach.call(c.querySelectorAll('small, .sn'), function (x) { x.parentNode.removeChild(x); });
+      var a = document.createElement('a');
+      a.href = '#' + t.id;
+      a.innerHTML = '<i></i><span></span>';
+      a.firstChild.textContent = (i < 9 ? '0' : '') + (i + 1);
+      a.lastChild.textContent = c.textContent.replace(/\s+/g, ' ').trim();
+      panel.appendChild(a); items.push({ a: a, t: t }); margin(t);
+    });
+    bar.appendChild(dd);
+    function open(v) {
+      panel.hidden = !v; btn.setAttribute('aria-expanded', String(v));
+      if (v && cur >= 0) { var a = items[cur].a; panel.scrollTop = a.offsetTop - panel.clientHeight / 2; }
+    }
+    btn.addEventListener('click', function (e) { e.stopPropagation(); open(panel.hidden); });
+    panel.addEventListener('click', function (e) { if (e.target.closest('a')) open(false); });
+    document.addEventListener('click', function (e) { if (!panel.hidden && !dd.contains(e.target)) open(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !panel.hidden) { open(false); btn.focus(); } });
+  }
+
+  var cur = -1, ticking = false, top = bar.parentNode;
+  function spy() {
+    ticking = false;
+    var y = top.getBoundingClientRect().bottom + 24, k = -1;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].t.getBoundingClientRect().top <= y) k = i; else break;
+    }
+    var de = document.documentElement;
+    if (k >= 0 && window.innerHeight + window.pageYOffset >= de.scrollHeight - 4) k = items.length - 1;
+    if (k === cur) return;
+    if (cur >= 0) { items[cur].a.classList.remove('on'); items[cur].a.removeAttribute('aria-current'); }
+    cur = k;
+    if (k < 0) return;
+    var a = items[k].a;
+    a.classList.add('on'); a.setAttribute('aria-current', 'true');
+    if (route) {
+      var n = a.parentNode, nr = n.getBoundingClientRect(), ar = a.getBoundingClientRect();
+      if (ar.left < nr.left) n.scrollLeft -= nr.left - ar.left + 8;
+      else if (ar.right > nr.right) n.scrollLeft += ar.right - nr.right + 8;
+    }
+  }
+  window.addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(spy); } }, { passive: true });
+  window.addEventListener('resize', spy);
+  spy();
+})();
+</script>
+</body>
+</html>
