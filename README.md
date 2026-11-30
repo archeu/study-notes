@@ -122,6 +122,7 @@
 | 109 | [作品集：值班助手全部开源，附架构文档和评测报告](https://study.ainiya.de/agent/portfolio-open-source.html) | 读者漏斗、C4 前两层 + ADR、录制回放（指纹实测 0/5 → 5/5）、从 7 次真实运行生成带 Wilson 区间的评测报告、开源前体检脚本，“两次评测差多少才算变好”实验台 |
 | 110 | [复盘：把 30 周的学习日志整理成文](https://study.ainiya.de/agent/retro-learning-log.html) | AAR 四问、事实只从日志来、5 个为什么追到流程、改进项过四关；用本仓库 git 历史实测出计划 vs 实际时间线和“讲出 0 个”的证据缺口，“改进项能不能检验”实验台 |
 | 111 | [跟进新东西的方法：先上地图，再决定学不学](https://study.ainiya.de/agent/follow-new-tech.html) | PyPI 发版数据实测（9 个包 90 天 166 个版本）、三个问题（落点、证据、代价）、采用 / 试用 / 评估 / 暂缓四档和复查日期、用前 11 站实测过的 8 个变化做个人雷达，“放哪一档”实验台 |
+| 112 | [选一个专家方向深入](https://study.ainiya.de/agent/choose-expert-direction.html) | T 型和五个候选方向在全景上的落点、26 份招聘要求的需求计数、比较优势、本机作品可行性、可逆决定（6 个月两个复查点），四维打分和稳健性实测，推荐 Agent Infra 与 AI 网关，“换权重和兴趣”实验台 |
 
 # Java 后端架构（补给库）
 
