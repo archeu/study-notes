@@ -114,6 +114,7 @@
 | 101 | [什么时候值得训模型，什么时候改提示词就够](https://study.ainiya.de/agent/train-when-worth.html) | 五类毛病各自的首选杠杆、会变的留在提示词里、训练把成本挪到固定成本、硬约束、台阶法、Qwen3-0.6B 提示词四级加约束解码实测、回本实验台 |
 | 102 | [数据飞轮：从线上 trace 和反馈到训练数据](https://study.ainiya.de/agent/train-data-flywheel.html) | span 和反馈按事件 id 接起来、三种标签来源各有多脏、告警指纹去重、先按时间切再查泄漏、回流的偏差、4,812 条仿造 trace 实测、切分实验台 |
 | 103 | [奖励从哪来：能自动判对错的奖励、奖励模型、人类偏好](https://study.ainiya.de/agent/train-reward.html) | 格式门槛加分项的可验证奖励、Bradley–Terry 奖励模型、为什么让人比较、奖励作弊和过度优化、12 个候选答案三个版本打分实测、奖励实验台 |
+| 104 | [LoRA 微调一个开源小模型](https://study.ainiya.de/agent/train-lora.html) | 全量微调为什么吃显存、LoRA 的 W+B·A 和挂在哪、合并还是挂着跑、本机 CPU 上 320 条 40 步的实测（类型 19%→100%，级别没学会）、bf16 和考卷标签两个实测的坑，训练显存估算实验台 |
 
 # Java 后端架构（补给库）
 
