@@ -120,6 +120,7 @@
 | 107 | [全景：值班助手走完一圈](https://study.ainiya.de/agent/pano-12-full-loop.html) | 12 站蛇形全景图：告警入口、AI 网关、任务队列、分诊小模型、agent 循环、MCP 工具、知识库、审批、复盘报告、观测评测，时间尺看 47 分钟花在哪，分步演示 |
 | 108 | [一个独立的开源 MCP 服务端](https://study.ainiya.de/agent/mcp-open-source-server.html) | 把 jvm-diag 拆成 PyPI 包：uvx 一行启动、--root 权限边界、tools/list 即对外接口、server.json 登记 MCP Registry，冷热启动实测，“该升哪一位版本号”实验台 |
 | 109 | [作品集：值班助手全部开源，附架构文档和评测报告](https://study.ainiya.de/agent/portfolio-open-source.html) | 读者漏斗、C4 前两层 + ADR、录制回放（指纹实测 0/5 → 5/5）、从 7 次真实运行生成带 Wilson 区间的评测报告、开源前体检脚本，“两次评测差多少才算变好”实验台 |
+| 110 | [复盘：把 30 周的学习日志整理成文](https://study.ainiya.de/agent/retro-learning-log.html) | AAR 四问、事实只从日志来、5 个为什么追到流程、改进项过四关；用本仓库 git 历史实测出计划 vs 实际时间线和“讲出 0 个”的证据缺口，“改进项能不能检验”实验台 |
 
 # Java 后端架构（补给库）
 
