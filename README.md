@@ -109,6 +109,7 @@
 | 96 | [最小交互界面：流式输出、反馈按钮、转人工](https://study.ainiya.de/agent/minimal-ui.html) | SSE 加 Last-Event-ID 断线续读、开始调查要幂等（实测撞出的重复调查）、反馈连同理由进评测集、转人工带证据、模型输出只当文字，FastAPI 加原生 JS 的实测，断线以后实验台 |
 | 97 | [部署：容器、扩容、密钥管理、私有化](https://study.ainiya.de/agent/agent-deploy.html) | 多阶段镜像和锁文件、SIGTERM 与 1 号进程、宽限期够一轮、KEDA 按积压扩缩并按额度封顶、真 key 只进网关、私有化，两个镜像三次 docker stop 的实测，缩容分步动画 |
 | 98 | [压测和故障演练](https://study.ainiya.de/agent/load-test-drill.html) | 模型桩加开环回放、拐点在额度上、慢比挂更难、演练五步，1 倍 2 倍 3 倍压测和三次故障演练（模型超时、额度砍半、工具挂掉）的实测报告，开环和闭环实验台 |
+| 99 | [全景：从线上 trace 到一个更准的小模型](https://study.ainiya.de/agent/pano-11-trace-to-small-model.html) | 站 11 全景：trace 导出、值不值得训、数据集、奖励函数、SFT 和 GRPO、LoRA、离线评测、vLLM 部署、灰度回流十站，时间尺和分步演示 |
 
 # Java 后端架构（补给库）
 
