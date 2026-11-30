@@ -117,6 +117,7 @@
 | 104 | [LoRA 微调一个开源小模型](https://study.ainiya.de/agent/train-lora.html) | 全量微调为什么吃显存、LoRA 的 W+B·A 和挂在哪、合并还是挂着跑、本机 CPU 上 320 条 40 步的实测（类型 19%→100%，级别没学会）、bf16 和考卷标签两个实测的坑，训练显存估算实验台 |
 | 105 | [用 GRPO 在分诊任务上做一次强化学习](https://study.ainiya.de/agent/train-grpo.html) | 只靠 SFT 的天花板、GRPO 一步里的五件事、哪些题有梯度、奖励的标准答案要干净、本机 CPU 上 30 步的实测（奖励曲线、日志逐项解读、底座/SFT/GRPO 三列对比，这一次没练出来）、frac_reward_zero_std 的浮点坑，答对率 × 组大小实验台 |
 | 106 | [部署开源模型：vLLM、Ollama](https://study.ainiya.de/agent/serve-open-models.html) | transformers 直接当服务疼在哪、六个推理框架对比、分页 KV 缓存和连续批处理、一张卡的 KV 池怎么算、GGUF 和 Modelfile、本机 CPU 上 Ollama 和 vLLM 部署同一个分诊模型的实测（没关思考 48 条全错、并发和延迟）、/dev/shm 和 CPU 挂 LoRA 两个实测的坑，KV 池容量实验台 |
+| 107 | [全景：值班助手走完一圈](https://study.ainiya.de/agent/pano-12-full-loop.html) | 12 站蛇形全景图：告警入口、AI 网关、任务队列、分诊小模型、agent 循环、MCP 工具、知识库、审批、复盘报告、观测评测，时间尺看 47 分钟花在哪，分步演示 |
 
 # Java 后端架构（补给库）
 
