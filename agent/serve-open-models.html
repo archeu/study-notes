@@ -513,7 +513,7 @@ ol.steps-out li{display:list-item;line-height:1.75}
   </ul>
 
   <h3 id="m-mem">机制 3 · 一张卡能同时接多少请求：算 KV 池</h3>
-  <p>vLLM 启动时先占下 <code>gpu_memory_utilization</code> 那么多显存（当前文档的默认是 0.92），放完权重，剩下的全部切成 KV 块。每个 token 的 KV 有多大，由层数、KV 头数和每个头的维度决定，和参数量关系不大。</p>
+  <p>vLLM 启动时先占下 <code>gpu_memory_utilization</code> 那么多显存（不设时：不开可扩展 KV 缓存按 0.92；较新版本在 CUDA、ROCm 上默认开可扩展 KV 缓存，这时按 1.0，KV 池按预热后实测剩下的显存定大小，见 vLLM 源码 <code>vllm/config/cache.py</code>。所以别靠默认值，共用卡时显式给值），放完权重，剩下的全部切成 KV 块。每个 token 的 KV 有多大，由层数、KV 头数和每个头的维度决定，和参数量关系不大。</p>
   <div class="lab" data-role="pd" id="lab">
     <h3 style="margin:0">实验台：一张卡的 KV 池放得下多少个分诊请求（估算）</h3>
     <div class="guess" id="lab-guess">
@@ -635,7 +635,7 @@ python3 serve-open-models/eval_api.py http://127.0.0.1:8011 triage 8 vllm</code>
       <dl><dt>现象</dt><dd>本地评测 100%，挂到 Ollama 上 48 条全错：<code>content</code> 是空字符串，<code>finish_reason</code> 是 <code>length</code>，<code>reasoning</code> 里是“好的，我现在需要分析……”。</dd><dt>根源</dt><dd>训练时提示词末尾有一段空的 <code>&lt;think&gt;&lt;/think&gt;</code>，模型学的是“看到它就直接写 JSON”。推理服务默认开着思考，少了这一段，模型就先写思考，24 个 token 写不到答案。本机这版 Ollama 对 Qwen3 用内置的渲染，Modelfile 的 <code>TEMPLATE</code> 改不了它。</dd><dt>做法</dt><dd class="fix">请求里显式关掉：vLLM 传 <code>chat_template_kwargs: {"enable_thinking": false}</code>，Ollama 传 <code>reasoning_effort: "none"</code>（原生接口是 <code>think: false</code>）。上线前看一眼 <code>prompt_tokens</code> 和本地是否一致。</dd></dl>
     </div>
     <div class="pit" id="p-mem"><b><em>2</em>vLLM 一启动，整张卡的显存就没了<a class="rootmark" href="#m-mem">← ④ 机制 3</a></b>
-      <dl><dt>现象</dt><dd>同一张卡上原来跑着别的服务，vLLM 起来后对方 OOM；或者 vLLM 自己报显存不够，起不来。</dd><dt>根源</dt><dd>vLLM 启动时按 <code>gpu_memory_utilization</code>（默认 0.92）先把显存占下来，放完权重，剩下的全部切成 KV 块。这是分页 KV 缓存的前提：块要事先分好。</dd><dt>做法</dt><dd class="fix">和别的服务共用一张卡时，手动调小（比如 0.5），用 ④ 的实验台算一下 KV 池还够不够；能独占一张卡最好。</dd></dl>
+      <dl><dt>现象</dt><dd>同一张卡上原来跑着别的服务，vLLM 起来后对方 OOM；或者 vLLM 自己报显存不够，起不来。</dd><dt>根源</dt><dd>vLLM 启动时按 <code>gpu_memory_utilization</code>（不设时按 0.92；较新版本在 CUDA 上默认开可扩展 KV 缓存，按 1.0，把实测空闲的显存全给 KV 池）先把显存占下来，放完权重，剩下的全部切成 KV 块。这是分页 KV 缓存的前提：块要事先分好。</dd><dt>做法</dt><dd class="fix">和别的服务共用一张卡时，手动调小（比如 0.5），用 ④ 的实验台算一下 KV 池还够不够；能独占一张卡最好。</dd></dl>
     </div>
     <div class="pit" id="p-maxlen"><b><em>3</em>最长上下文用默认值，KV 池放不下<a class="rootmark" href="#m-mem">← ④ 机制 3</a></b>
       <dl><dt>现象</dt><dd>启动报错，说放不下一个最长的请求；或者能起来，但“最大并发”只有个位数。</dd><dt>根源</dt><dd><code>max_model_len</code> 默认取模型配置里的最大长度，Qwen3-0.6B 是 40,960。vLLM 要保证 KV 池至少放得下一个这么长的请求。本机 CPU 上 KV 池只有 2 GB（fp32 下 9,344 个 token），不设上限就起不来。</dd><dt>做法</dt><dd class="fix">按业务给：分诊的提示词两三百 token，本页设 2,048；排障对话再按需要放大。</dd></dl>
