@@ -884,7 +884,7 @@ ol.steps-out li{display:list-item;line-height:1.75}
     <b>先知道这些</b>
     <ul>
       <li><b>时间序列</b>：指标名加一组标签，比如 <code>hikaricp_connections_pending{pod="order-3"}</code>，就是一条序列；它的值每 15 秒多一个点（时间戳，数值）。见上一页 <a href="logs-metrics-traces.html#m-metric">指标是几个累加的数</a>。</li>
-      <li><b>计数器只增不减</b>（进程重启归零）；<b>仪表</b>（gauge）可上可下，比如“正在等连接的线程数”；<b>直方图</b>是一组计数器：耗时 ≤ 每个桶上限的请求各有多少。</li>
+      <li><b>计数器只增不减</b>（进程重启归零）；<b>仪表</b>（gauge）可上可下，比如“正在等连接的线程数”；<b>直方图</b>是一组计数器：耗时 ≤ 每个桶上限的请求各有多少。<b>摘要</b>（summary）是应用自己算好分位数再暴露，不同实例的分位数没法合并，所以 Java 服务的耗时一般用直方图。</li>
     </ul>
   </div>
 
@@ -967,7 +967,7 @@ ol.steps-out li{display:list-item;line-height:1.75}
 </svg>
     </div>
   </figure>
-  <p>计数器的绝对值没什么意义（重启就归零），能看的是它涨得多快。<code>rate(x[1m])</code> 取最近 1 分钟窗口里的点，用首尾差除以时间，得到每秒增量；<code>increase</code> 是同一件事乘回时间。错误率就是两个 rate 相除。P99 从直方图来：先对每个桶求 rate，再用 <code>histogram_quantile</code> 找出第 99% 个请求落在哪个桶，在桶内按线性插值估一个数。所以 P99 的精度取决于桶怎么分，三个实例的桶可以先 <code>sum by (le)</code> 再算，平均值和每个实例自己算好的 P99 就不行。</p>
+  <p>计数器的绝对值没什么意义（重启就归零），能看的是它涨得多快。<code>rate(x[1m])</code> 取最近 1 分钟窗口里的点，用首尾差除以时间，得到每秒增量；<code>increase</code> 是同一件事乘回时间（两者都会把结果外推到窗口边界，所以 increase 可能出现小数）；<code>irate</code> 只用窗口里最后两个点，反应快但毛刺多，适合看图，不适合写告警。错误率就是两个 rate 相除。P99 从直方图来：先对每个桶求 rate，再用 <code>histogram_quantile</code> 找出第 99% 个请求落在哪个桶，在桶内按线性插值估一个数。所以 P99 的精度取决于桶怎么分，三个实例的桶可以先 <code>sum by (le)</code> 再算，平均值和每个实例自己算好的 P99 就不行。</p>
 
   <h3 id="m-alert">一条告警的一生，和每一段等待</h3>
   <figure>
@@ -1155,6 +1155,7 @@ route:
     <li><b>叫人的告警只看症状</b>：用户感受得到的错误率、耗时、可用性才打电话；连接池排队、CPU 高这些原因类的，发到群里、挂在大盘上。<span class="tip">防的是：原因类告警太多，半夜被一个用户无感的抖动叫醒。</span></li>
     <li><b>每条告警带 runbook</b>：annotations 里写明影响、先看哪块大盘、能做的止血动作和负责人。<span class="tip">防的是：凌晨接警的人第一次见到这条告警，不知道从哪下手（全景第 4 站）。</span></li>
     <li><b>分两级</b>：<code>severity: page</code> 打电话，<code>severity: ticket</code> 第二天处理。<span class="tip">防的是：所有告警一个级别，最后都没人理。</span></li>
+    <li><b>时有时无的告警加 keep_firing_for</b>：<code>for</code> 管“多久才算 firing”，<code>keep_firing_for</code> 管“条件不成立之后还保持 firing 多久”；条件在阈值边上来回跳时，告警不会反复“已恢复 / 又触发”。<span class="tip">防的是：同一件事一晚上通知十几次。</span></li>
     <li><b>大盘固定布局</b>：第一行 RED（请求量、错误率、P99），按实例拆开；第二行资源（连接池、线程池、JVM、GC）；第三行依赖（下游调用耗时、MQ 堆积）。<span class="tip">防的是：每次出事都现找图（全景第 5 站）。</span></li>
     <li><b>录制规则统一命名</b>：<code>级别:指标:操作</code>，比如 <code>pod:order_create_error_ratio:rate1m</code>；大盘和告警都用它。<span class="tip">防的是：同一个“错误率”有五种写法，算出来不一样。</span></li>
     <li><b>改完规则先看一眼</b>：<code>promtool check rules</code>，再到 Prometheus 页面执行一遍 expr，确认有数据、名字对。<span class="tip">防的是：上一页的 <code>orders_created</code> 后缀坑、坑 2 的空结果。</span></li>
@@ -1183,7 +1184,7 @@ route:
   <ul class="next">
     <li>PromQL 进阶：<code>offset</code> 同比、<code>predict_linear</code> 预测磁盘写满、子查询。</li>
     <li>Kubernetes 服务发现：<code>kubernetes_sd_configs</code> 加 relabel，实例上下线自动跟着变。</li>
-    <li>原生直方图：不用预先定桶，精度和成本都更好。</li>
+    <li>原生直方图：不用预先定桶，精度和成本都更好。Prometheus 3.8 起是稳定功能，但 3.x 默认不抓，要在配置里写 <code>scrape_native_histograms: true</code>（官方文档：v3.9 起只认这个配置项，v4 起默认 true）。</li>
     <li>用 OpenTelemetry Collector 统一收指标，再转写进 Prometheus。</li>
     <li>告警治理：每周看哪些告警响了没人处理，删掉或降级。</li>
     <li>链路追踪：大盘指到 order-3 以后，下一步看慢在哪一段（J13 下一页）。</li>
