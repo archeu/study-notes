@@ -1005,6 +1005,7 @@ ol.steps-out li{display:list-item;line-height:1.75}
     <div data-role="bk"><b>readinessProbe：接不接流量</b>失败只把 Pod 从 Service 的地址表里摘掉，不重启。一直跑，随时可能摘下、再加回来。</div>
     <div data-role="bad"><b>livenessProbe：要不要重启</b>连续失败 <code>failureThreshold</code> 次，kubelet 杀掉容器重来。只该在“进程卡死、只有重启能好”时失败。</div>
   </div>
+  <p>三种探针的参数默认值一样：<code>initialDelaySeconds</code> 0（容器一起来就开始问）、<code>periodSeconds</code> 10、<code>timeoutSeconds</code> 1、<code>failureThreshold</code> 3、<code>successThreshold</code> 1（liveness 和 startup 只能是 1，只有 readiness 可以调大）。不改的话，liveness 连续 3 次 × 10 秒 = 30 秒没回应就重启，而且 1 秒不回就算一次失败。</p>
   <p>Spring Boot 在 Kubernetes 里运行时，自动打开两个探针组：<code>/actuator/health/liveness</code> 只反映应用自己的状态，<code>/actuator/health/readiness</code> 反映能不能接流量（启动完成、没在关）。默认都<b>不</b>包含数据库这类外部依赖。</p>
 
   <h3 id="m-hpa">HPA 怎么算</h3>
@@ -1014,10 +1015,10 @@ ol.steps-out li{display:list-item;line-height:1.75}
 
 <span class="cm"># ⑤ 实测：1 个副本，压测一上来</span>
 ceil( 1 × 786% / 50% ) = 16  → 上限 maxReplicas 5
-<span class="cm"># 默认扩容速度：每 60 秒最多 +4 个或翻倍，取大的 → 5</span></code></pre></div>
+<span class="cm"># 默认扩容速度：每 15 秒最多 +4 个或翻倍，取大的 → 5</span></code></pre></div>
     <div class="card" data-role="g2">
       <h4>几个让它不抖的设计</h4>
-      <p><b>容差</b>：比值在 0.9～1.1 之间不动。<b>缩容稳定窗口</b>：默认 300 秒，取这段时间里算出来的最大值，免得流量一降就缩、一涨又扩（⑤ 里缩短成 30 秒）。<b>扩容速度上限</b>：默认每 60 秒最多加 4 个或翻倍。数据来自 metrics-server，它从各节点 kubelet 拉 CPU 和内存用量。</p>
+      <p><b>容差</b>：比值在 0.9～1.1 之间不动。<b>缩容稳定窗口</b>：默认 300 秒，取这段时间里算出来的最大值，免得流量一降就缩、一涨又扩（⑤ 里缩短成 30 秒）。<b>扩容速度上限</b>：默认每 15 秒最多加 4 个或翻倍。数据来自 metrics-server，它从各节点 kubelet 拉 CPU 和内存用量。</p>
     </div>
   </div>
 
@@ -1140,7 +1141,7 @@ slow-startup：<span class="hi">restarts=0，apply 后 48 s Ready</span>
       <li>第 1 组：调度器只按 requests 记账，16Gi 没有一个工作节点装得下（控制面节点有污点，不放业务 Pod），Pod 一直 Pending。滚动发布时新 Pod 卡在这里，就是全景第 6 站说的“滚动卡在第 1 个新 Pod 上”。</li>
       <li>第 2 组就是过关标准的那道题。两个 Pod 的 limit 一样、程序一样、吃内存的方式一样，只差堆上限：<code>-Xmx384m</code> 让 JVM 以为自己有 371 MB 堆可用，堆还没满，加上堆外的总数已经越线，内核出手，连接直接断；75% 时堆先满，JVM 自己抛 OOM，被 Spring 变成一次 500，进程活着。</li>
       <li>第 3 组：只有 liveness 时，40 秒的启动还没过半就被判死、杀掉、重来，100 秒里重启了 5 次，永远起不来。退出码 143 = 128 + 15，是 kubelet 先发的 SIGTERM。加上 startupProbe，同样的程序 48 秒 Ready，一次没重启。</li>
-      <li>第 4 组：786% 不是写错，是“用量 / requests”：一个 200m 的 Pod 实际用了 1.5 核多。按公式要 16 个，被 maxReplicas 和默认扩容速度（每 60 秒最多 +4）截在 5 个。撤压以后利用率马上掉到 1%，但要等满稳定窗口才缩。</li>
+      <li>第 4 组：786% 不是写错，是“用量 / requests”：一个 200m 的 Pod 实际用了 1.5 核多。按公式要 16 个，被 maxReplicas 和默认扩容速度（每 15 秒最多 +4）截在 5 个。撤压以后利用率马上掉到 1%，但要等满稳定窗口才缩。</li>
     </ul>
   </div>
   <p><b>到这里已经能交差了</b>：一份带 requests、limits、三种探针的 Deployment，加一个 HPA。<b>已知还没处理的细节</b>：Java OOM 以后半死不活（<a href="#p-zombie">坑 2</a>），liveness 里查依赖（<a href="#p-dep">坑 3</a>），CPU limit 带来的限速（<a href="#p-cpu">坑 4</a>），HPA 看错指标（<a href="#p-hpa">坑 5</a>）。</p>
@@ -1190,7 +1191,7 @@ slow-startup：<span class="hi">restarts=0，apply 后 48 s Ready</span>
     </div>
     <div class="card" data-role="g2">
       <h4>原地调整资源</h4>
-      <p>以前改 requests、limits 都要重建 Pod。Kubernetes 1.37 里容器已经有 <code>resizePolicy</code> 字段，可以原地改 CPU 和内存（本页的 <code>kubectl explain</code> 查过字段在）。注意 JVM 的堆上限是启动时定的，内存改大了，堆不会跟着变，要重启才生效。</p>
+      <p>以前改 requests、limits 都要重建 Pod。原地调整（in-place Pod resize）从 Kubernetes 1.35 起是稳定功能（1.27 起 alpha），1.37 里可以直接用：容器的 <code>resizePolicy</code> 字段决定改 CPU 或内存时要不要重启这个容器，改动走 Pod 的 <code>resize</code> 子资源（<code>kubectl patch --subresource=resize</code>）。注意 JVM 的堆上限是启动时定的，内存改大了，堆不会跟着变，要重启才生效。</p>
     </div>
     <div class="card" data-role="cg">
       <h4>重启和退出码</h4>
@@ -1227,14 +1228,14 @@ slow-startup：<span class="hi">restarts=0，apply 后 48 s Ready</span>
     <details><summary>2. 说清 Pod 被 OOMKilled 和 Java 抛 OOM 的区别（地图过关标准）</summary><p>OOMKilled：内核发现容器总内存（堆 + 堆外）要超过 <code>memory.max</code>，发 SIGKILL，进程立刻没了，退出码 137，应用日志里什么都没有，kubelet 重启它，通常是配置问题（堆上限留的余量不够）。Java OOM：JVM 发现堆里分配不出对象，把 OutOfMemoryError 抛给那个线程，日志里看得到，进程还活着、Pod 还是 Running，通常是代码问题（泄漏或堆不够）。</p></details>
     <details><summary>3. 坑 3（liveness 查数据库）的根源是 ④ 的哪一条？</summary><p>三种探针各管一件事：liveness 失败的后果是重启，它只该在“只有重启能好”的时候失败；数据库挂了，重启 order-svc 一点用都没有，反而把所有 Pod 同时拖进冷启动。</p></details>
     <details><summary>4. 预测：limit 1Gi，什么都不写（默认 MaxRAMPercentage=25），会怎样？</summary><p>堆上限只有 256 MiB，加上堆外一百来 MiB，1Gi 里有一大半一直闲着。流量一大，堆先满，GC 越来越频繁，然后 Java OOM。不会被 OOMKilled，但钱白花了，服务还更容易 OOM。可以在实验台里选“什么都不写”看看。</p></details>
-    <details><summary>5. 预测：HPA 目标 50%，现在 4 个副本、平均利用率 80%，下一次计算后是几个？如果是 53% 呢？</summary><p>ceil(4 × 80 / 50) = ceil(6.4) = 7，再看扩容速度限制（每 60 秒最多 +4 或翻倍，取大的，允许到 8），所以是 7。53% 时比值 1.06，在 10% 的容差以内，不动，还是 4 个。</p></details>
+    <details><summary>5. 预测：HPA 目标 50%，现在 4 个副本、平均利用率 80%，下一次计算后是几个？如果是 53% 呢？</summary><p>ceil(4 × 80 / 50) = ceil(6.4) = 7，再看扩容速度限制（每 15 秒最多 +4 或翻倍，取大的，允许到 8），所以是 7。53% 时比值 1.06，在 10% 的容差以内，不动，还是 4 个。</p></details>
     <details><summary>6. 放回全景：第 8 站前后各是什么？如果 1.8.4 的 startupProbe 被人删了，而 1.8.4 启动比 1.8.3 慢了 30 秒，第 9 站会怎样？</summary><p>前面是第 7 站 kubelet 起容器、JVM 按 cgroup 定堆，后面是第 9 站进 EndpointSlice、切流量。没有 startupProbe，liveness 在启动期间就开始问，新 Pod 起不来就被杀，反复重启（⑤ 第 3 组那样）。因为 <code>maxUnavailable: 0</code>，老 Pod 一个都不会被停，用户无感；滚动卡在第 1 个新 Pod，等到 <code>progressDeadlineSeconds</code> 报失败，要人来回滚或者补上探针。</p></details>
   </div>
 </section>
 
 <footer>
   <p>档位：标准。本机跑过（2 核 ARM 虚拟机，kind v0.33.0 / Kubernetes v1.37.0，metrics-server v0.9.1，镜像基于 <code>eclipse-temurin:21.0.13_9-jre-noble</code>）：<code>./run.sh</code> 完整一次，⑤ 的输出都来自这次运行（QoS 那一行的说明文字是跑完后改正的，数字没变）。堆外 80～110 MiB 是从两次 OOM 的结果反推的估算，不是测量值；实验台按它估算。实验台的计算在 node 里跑过，384Mi 的两种设置和实测结论一致。</p>
-  <p>按文档和源码：<code>kubectl explain</code>（1.37）里 HPA 默认扩容策略是“每 60 秒最多加 4 个或翻倍，取大的”，缩容稳定窗口默认 300 秒；HPA 每 15 秒同步一次、容差 10%；startupProbe 成功之前 liveness 和 readiness 不执行；QoS 的三个等级按 requests 和 limits 判定；Spring Boot 在 Kubernetes 上自动启用 liveness 和 readiness 探针组。JDK 21 的 <code>debug.cpp</code> 里 <code>ExitOnOutOfMemoryError</code> 打印 “Terminating due to java.lang.OutOfMemoryError” 后调用 <code>os::_exit(3)</code>。</p>
+  <p>按文档和源码：<code>kubectl explain</code>（1.37）里 HPA 默认扩容策略是“每 15 秒最多加 4 个或翻倍，取大的”，缩容稳定窗口默认 300 秒；HPA 每 15 秒同步一次、容差 10%；startupProbe 成功之前 liveness 和 readiness 不执行；QoS 的三个等级按 requests 和 limits 判定；Spring Boot 在 Kubernetes 上自动启用 liveness 和 readiness 探针组。JDK 21 的 <code>debug.cpp</code> 里 <code>ExitOnOutOfMemoryError</code> 打印 “Terminating due to java.lang.OutOfMemoryError” 后调用 <code>os::_exit(3)</code>。</p>
   <p>相关：<a href="../java/pano-j14-one-release.html">全景：一次发布，从合并到回滚</a> · <a href="k8s-core-objects.html">上一页：Kubernetes 核心对象</a> · <a href="../jvm/jvm-container.html">Java 在容器里</a> · <a href="../jvm/jvm-memory-structure.html">JVM 内存结构</a> · <a href="../java/roadmap.html#j14">Java 地图 J14</a></p>
 </footer>
 </main>
