@@ -129,7 +129,7 @@
 
 | # | 页面 | 内容 |
 |---|------|------|
-| 00 | [Java 后端架构学习地图](https://study.ainiya.de/java/roadmap.html) | 从高级工程师到架构师（每站先看场景全景，J04 用“从输入 URL 到页面展示”）：三个等级、十六站路线（117 个知识点，其中 57 个主干，每站有任务单和先修，J06 含 PostgreSQL 对照，J11 含 TiDB、OceanBase、GoldenDB、过关检验、待做页）、25 份招聘要求统计和已有页面的缺口、交易靶场贯穿、两段式安排（AI 主线期间按需补，走完后约 15 周系统学）、版本基线，先定位搜索 |
+| 00 | [Java 后端架构学习地图](https://study.ainiya.de/java/roadmap.html) | 从高级工程师到架构师（每站先看场景全景，J04 用“从输入 URL 到页面展示”）：三个等级、十六站路线（118 个知识点，其中 58 个主干，每站有任务单和先修，J06 含 PostgreSQL 对照，J11 含 TiDB、OceanBase、GoldenDB、过关检验、待做页）、25 份招聘要求统计和已有页面的缺口、交易靶场贯穿、两段式安排（AI 主线期间按需补，走完后约 15 周系统学）、版本基线，先定位搜索 |
 | 01 | [全景：一个订单对象的一生](https://study.ainiya.de/java/pano-j01-order-object-life.html) | J01 的场景全景：用户 1024 下单 2 件 88 号商品，一个 Order 经过 Tomcat 收字节、Jackson 反序列化成 record、Spring 代理开事务、HashMap 查商品、new 实体与泛型擦除、Stream 和模式匹配算价、扣库存抛异常回滚、放进集合、DelayQueue、序列化写回、留在堆里十一站，每站挂上 J01 知识点；本机 Spring Boot 实测每站类名、桶下标、冷热耗时和存活对象数，分步演示 |
 | 02 | [全景：一个下单请求在线程池里](https://study.ainiya.de/java/pano-j02-order-in-threadpool.html) | J02 的场景全景：1000 人抢 100 件 88 号键盘，一个请求经过 Tomcat Acceptor 和 Poller、exec 线程池、ThreadLocal 绑用户、读库存、写回撞车超卖，再分三种修法（synchronized、CAS、数据库条件更新），最后进 ConcurrentHashMap、CompletableFuture 异步通知、清 ThreadLocal 回池十一站，每站挂上 J02 知识点；本机 Spring Boot 实测五种写法的超卖件数、BLOCKED 线程数和虚拟线程，分步演示 |
 | 03 | [全景：一个对象从 new 到被回收](https://study.ainiya.de/java/pano-j03-object-new-to-gc.html) | J03 JVM 与调优的场景全景：类加载、JIT 与逃逸分析、TLAB 分配、大对象、Young GC、晋升、并发标记与 Mixed GC、泄漏到 Full GC、OOM 排查、容器内存十站，附实测 GC 日志，分步演示 |
@@ -296,6 +296,7 @@
 | 10 | [1000 张券、10 万人：秒杀与抢券](https://study.ainiya.de/arch/seckill-coupon.html) | J12 第 4 个知识点：直接扣 MySQL 卡在热点行，四种流派，削峰漏斗每层挡什么、挡错的代价，“决定”在 Redis、“记账”在 MySQL，切主回涨和重复消息靠条件更新和唯一键兜底，Redis 8.10 实测 GET 再 DECR 超发一倍、Lua 正好、售罄标记让 2 万请求只打 137 次 Redis，超发分步演示 |
 | 11 | [机房断电以后：多活与容灾，RTO 和 RPO](https://study.ainiya.de/arch/multi-active-dr.html) | J12 第 6 个知识点：RTO 和 RPO 时间线，冷备、主备、同城双活、两地三中心、异地多活，光速决定同城同步、异地异步，等确认还是先回复，单元化和切不开的全局库存，脑裂和第三地仲裁，半同步悄悄退化，Redis 8.10 实测异步复制切主丢 11555 次已确认写入、WAIT 不丢但停写，各流派 RTO 时间线 |
 | 12 | [预案写在纸上不算：故障演练与预案](https://study.ainiya.de/arch/chaos-drill-runbook.html) | J12 第 7 个知识点：预案五部分（触发、自动、人工、验证、回退），演练五步和爆炸半径、停止条件，ChaosBlade / Chaos Mesh / Toxiproxy，Redis 8.10 一主两从三哨兵实测杀主 RTO 42.1 秒（判定 30 秒）对 7.2 秒（5 秒）、RPO 0、旧主回来 10 秒的脑裂窗口，预案速查（先猜用户看到什么） |
+| 13 | [请求是真的，钱却转了三次：注入、越权、签名防重放](https://study.ainiya.de/arch/api-security.html) | 值和语句分开传、归属写进 WHERE、HMAC 签名加时间窗加一次性编号、编号为什么要记两个窗口、十种打法本机各打一遍、XSS / CSRF / SSRF 各一句，哪道门拦得住实验台 |
 
 ## JDK
 
